@@ -220,140 +220,66 @@ async def _try_existing_ai(agent: Any, product: Dict[str, Any], strategy: Dict[s
 
 
 async def get_best_pin_image(product: Dict[str, Any], strategy: Dict[str, Any], pin_index: int, job_store: Any, job_id: str, used_urls: Set[str], agent: Any) -> Dict[str, Any]:
+    """Select only gallery images from this exact Amazon ASIN's product page.
+
+    Search-engine images, stock photos, AI images and generic fallbacks are
+    intentionally excluded: visual relevance must never be guessed.
+    """
+    import re
+    from amazon_url import extract_asin_from_url, is_amazon_us_product_url, canonicalize_amazon_product_url
+    from image_quality import search_amazon_product_images
+
+    asin = str(product.get("asin") or "").strip().upper()
+    source_url = str(product.get("url") or product.get("affiliate_url") or "").strip()
+    url_asin = extract_asin_from_url(source_url)
+    if not asin or not re.fullmatch(r"[A-Z0-9]{10}", asin):
+        raise RuntimeError("PRODUCT_IDENTITY_BLOCKED: missing valid 10-character Amazon ASIN.")
+    if not is_amazon_us_product_url(source_url) or url_asin != asin:
+        raise RuntimeError(f"PRODUCT_DESTINATION_IDENTITY_MISMATCH: product ASIN={asin}, URL ASIN={url_asin or 'missing'}.")
+
+    canonical = canonicalize_amazon_product_url(source_url, tag="desiredplus-20")
+    locked_product = dict(product)
+    locked_product["url"] = canonical
+    locked_product["affiliate_url"] = canonical
+    job_store.update(job_id, progress=f"Pin {pin_index}: retrieving exact-ASIN Amazon gallery images")
+
+    candidates = await search_amazon_product_images(locked_product)
+    exact = []
+    for candidate in candidates:
+        if not isinstance(candidate, dict) or not candidate.get("url"):
+            continue
+        item = dict(candidate)
+        item["asin"] = asin
+        item["source_url"] = f"https://www.amazon.com/dp/{asin}"
+        item["identity_evidence"] = f"Exact Amazon product page ASIN {asin}; page-title identity verified"
+        item["provider"] = "amazon_exact_asin_gallery"
+        exact.append(item)
+
+    verified = await _verify_candidates(exact, used_urls)
+    verified = [x for x in verified if str(x.get("asin") or "").upper() == asin and str(x.get("source_url") or "").endswith(f"/dp/{asin}")]
     history = getattr(agent, "_pin_image_fingerprints", None)
     if history is None:
         history = {}
         setattr(agent, "_pin_image_fingerprints", history)
     previous = history.setdefault(job_id, [])
-    previous_all = list(previous) + known_fingerprints()
-    job_store.update(job_id, progress=f"Pin {pin_index}/4: Composio 8K/4K image priority ({strategy['name']})")
-    name = product.get("name") or "product"
-    asin = str(product.get("asin") or "").strip()
-    if not asin:
-        try:
-            from amazon_url import extract_asin_from_url
-            asin = str(extract_asin_from_url(str(product.get("url") or product.get("affiliate_url") or "")) or "").strip()
-        except Exception:
-            asin = ""
-    query = f"{name} {strategy['focus']}"[:160]
+    best = _best(verified, 0, previous)
+    if not best:
+        raise RuntimeError(f"EXACT_PRODUCT_IMAGE_BLOCKED: no unused, validated image from Amazon ASIN {asin}; product was not published.")
 
-    # PRIORITY 1 + 2: Composio Image Search, with real downloaded dimensions.
-    # Recovery addition: exact Amazon ASIN searches precede title-based queries.
-    composio: List[Dict[str, Any]] = []
-    search_queries: List[str] = []
-    if asin:
-        search_queries.extend((f"{asin} Amazon product image", f"{asin} product photo", f"{asin} Amazon"))
-    search_queries.extend((name, f"{name} product", query, f"{name} front view", f"{name} side view", f"{name} lifestyle", f"{name} detail"))
-    for q in search_queries:
-        composio.extend(await _composio_image_search(q, num=30))
-        if any(_native_tier(x) >= 4 for x in await _verify_candidates(composio, used_urls)):
-            break
-
-    composio_verified = await _verify_candidates(composio, used_urls)
-    best_8k = _best(composio_verified, 4, previous_all)
-    if best_8k:
-        used_urls.add(best_8k["url"])
-        if best_8k.get("_fingerprint"): previous.append(best_8k["_fingerprint"])
-        return {"mode": "url", "value": best_8k["url"], "provider": "composio_search_image", "id": best_8k.get("id"), "score": 100, "license": best_8k.get("license"), "resolution_tier": "8K+"}
-    best_4k = _best(composio_verified, 3, previous_all)
-    if best_4k:
-        used_urls.add(best_4k["url"])
-        if best_4k.get("_fingerprint"): previous.append(best_4k["_fingerprint"])
-        return {"mode": "url", "value": best_4k["url"], "provider": "composio_search_image", "id": best_4k.get("id"), "score": 98, "license": best_4k.get("license"), "resolution_tier": "4K+"}
-
-    # PRIORITY 3: verified Amazon product imagery is the primary recovery when
-    # Composio image search is unavailable/administrator-disabled.
-    other: List[Dict[str, Any]] = []
-    try:
-        from image_quality import search_amazon_product_images
-        other.extend(await search_amazon_product_images(product))
-    except Exception:
-        pass
-    try:
-        for f in await agent.search_pexels(query):
-            if f.get("url"):
-                other.append(f)
-    except Exception:
-        pass
-    other.extend(await _configured_stock(query))
-    other_verified = await _verify_candidates(other, used_urls)
-    best_other = _best(other_verified, 3, previous_all) or _best(other_verified, 2, previous_all)
-    if best_other:
-        used_urls.add(best_other["url"])
-        if best_other.get("_fingerprint"): previous.append(best_other["_fingerprint"])
-        return {"mode": "url", "value": best_other["url"], "provider": best_other.get("provider"), "id": best_other.get("id"), "score": 94 if _native_tier(best_other) >= 3 else 88, "license": best_other.get("license"), "resolution_tier": "4K+" if _native_tier(best_other) >= 3 else "high-res"}
-
-    # PRIORITY 4: executable AI image path, if actually present.
-    ai = await _try_existing_ai(agent, product, strategy)
-    if ai:
-        try:
-            from image_quality import validate_base64_image, inspect_image_content
-            checked = await validate_base64_image(str(ai.get("value") or "")) if ai.get("mode") == "base64" else await inspect_image_content(str(ai.get("value") or ""))
-            if checked:
-                ai = dict(ai); ai.update(checked, content_gate="passed", image_bytes_validated=True)
-                if ai.get("_fingerprint") and any(similarity(ai["_fingerprint"], old) >= 0.93 for old in previous_all):
-                    ai = None
-            else:
-                ai = None
-        except Exception:
-            ai = None
-    if ai:
-        return ai
-
-    # PRIORITY 5: 4K derivative of the best genuine external source, if one exists.
-    external_any = composio_verified + other_verified
-    if external_any:
-        source = max(external_any, key=lambda x: (_pixels(x), _provider_rank(x.get("provider", ""))))
-        data = source.get("_data")
-        if data:
-            b64 = _to_4k(data)
-            if b64:
-                used_urls.add(source["url"])
-                if source.get("_fingerprint"): previous.append(source["_fingerprint"])
-                return {"mode": "base64", "value": b64, "provider": f"{source.get('provider')}_4k_upscale", "id": source.get("id"), "score": 86, "license": source.get("license"), "resolution_tier": "4K_upscaled"}
-
-    # PRIORITY 6: native product-page imagery, only after priorities 1-5 fail.
-    native = []
-    for url in product.get("images") or []:
-        if url in used_urls:
-            continue
-        w, h, data = await _probe_dimensions(url)
-        if w and h:
-            native.append({"url": url, "provider": "product_page", "width": w, "height": h, "_data": data, "license": "product_page"})
-    # Repair fallback: product-page images are independently byte/dimension validated.
-    # Use only this job's prior images for diversity here; historical fingerprints can
-    # belong to the deleted Pins being repaired and otherwise over-block valid sources.
-    native_best = _best(native, 0, previous)
-    if native_best:
-        used_urls.add(native_best["url"])
-        if native_best.get("_fingerprint"): previous.append(native_best["_fingerprint"])
-        tier = _native_tier(native_best)
-        return {"mode": "url", "value": native_best["url"], "provider": "product_page", "score": 80, "license": "product_page", "resolution_tier": "native" if tier < 3 else ("8K+" if tier == 4 else "4K+")}
-
-    # Last-resort shared selector fallback: reuse the canonical image-quality
-    # selector only after all higher-priority 8K/4K/external/AI/native paths
-    # above have been exhausted. This keeps product-page imagery last-resort
-    # while preventing a transient provider failure from unnecessarily failing
-    # an otherwise valid product job.
-    try:
-        from image_quality import choose_best_image
-        fallback = await choose_best_image(product, strategy, pin_index, used_urls, agent)
-        if fallback and fallback.get("url"):
-            used_urls.add(fallback["url"])
-            return {
-                "mode": "url",
-                "value": fallback["url"],
-                "provider": fallback.get("provider") or "image_quality_fallback",
-                "id": fallback.get("id"),
-                "score": fallback.get("score", 85),
-                "license": fallback.get("license"),
-                "resolution_tier": fallback.get("resolution_tier") or "validated_fallback",
-            }
-    except Exception as exc:
-        logger.warning("Shared image-quality fallback failed for Pin %s: %s", pin_index, exc)
-
-    # Fail closed: no placeholder or invented image is ever published.
-    raise RuntimeError(f"No trustworthy image source survived for Pin {pin_index}.")
+    used_urls.add(best["url"])
+    if best.get("_fingerprint"):
+        previous.append(best["_fingerprint"])
+    return {
+        "mode": "url",
+        "value": best["url"],
+        "provider": "amazon_exact_asin_gallery",
+        "id": asin,
+        "asin": asin,
+        "score": 100,
+        "identity_verified": True,
+        "license": "Amazon product-page gallery; exact ASIN and page title verified",
+        "resolution_tier": "validated_amazon_gallery",
+    }
 
 
 def install(agent: Any) -> None:
@@ -366,7 +292,7 @@ def install(agent: Any) -> None:
             return await get_best_pin_image(product, strategy, pin_index, job_store, job_id, used_urls, agent)
         except Exception as exc:
             # Never silently bypass the diversity selector with the legacy selector.
-            job_store.update(job_id, progress=f"Pin {pin_index}/4: diversity selector error: {type(exc).__name__}")
+            job_store.update(job_id, progress=f"Pin {pin_index}: exact-ASIN image selector error: {type(exc).__name__}")
             raise
 
     agent.get_best_pin_image = wrapped
