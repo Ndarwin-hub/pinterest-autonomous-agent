@@ -463,17 +463,17 @@ async def search_amazon_product_images(product:Dict[str,Any])->List[Dict[str,Any
             low=u.lower()
             if not re.search(r"(?:m\.media-amazon\.com|images-na\.ssl-images-amazon\.com)/images/i/",low,re.I): return
             if any(x in low for x in ("amazon_logo","amazon-logo","social_share","prime_logo","prime-logo","auiclients")): return
-            u=re.split(r'["\\'<>\\s]',u,1)[0]
+            u=u.split('"',1)[0].split("'",1)[0].split("<",1)[0].split(">",1)[0].split()[0]
             if u and u not in found: found.append(u)
-        for value in re.findall(r'(?:https?:)?//(?:m\.media-amazon\.com|images-na\.ssl-images-amazon\.com)/images/I/[A-Za-z0-9._%+\\-]+',html,re.I):
+        for value in re.findall(r'(?:https?:)?//(?:m\.media-amazon\.com|images-na\.ssl-images-amazon\.com)/images/I/[A-Za-z0-9._%+\-]+',html,re.I):
             add(value)
-        for value in re.findall(r'["\\'](?:large|hiRes|mainUrl|data-old-hires)["\\']\\s*:\\s*["\\']([^"\\']+)',html,re.I):
+        for value in re.findall(r"""["'](?:large|hiRes|mainUrl|data-old-hires)["']\s*:\s*["']([^"']+)""",html,re.I):
             add(value)
-        for value in re.findall(r'https?://m\.media-amazon\.com/images/I/[^"<>\\s]+',html,re.I):
+        for value in re.findall(r'https?://m\.media-amazon\.com/images/I/[^"<> \t\r\n]+',html,re.I):
             add(value)
         upgraded=[]
         for value in found:
-            value=re.sub(r'\\._(?:SL|SX|SY|AC_SL|AC_UL)\\d+_\\.',".",value)
+            value=re.sub(r'\._(?:SL|SX|SY|AC_SL|AC_UL)\d+_\.','.',value)
             if value not in upgraded: upgraded.append(value)
         logger.info("EXACT_ASIN_GALLERY asin=%s title_match=%.2f images=%s",asin,overlap,len(upgraded))
         return [{"url":u,"provider":"amazon_exact_asin_gallery","source":page_url,"source_url":page_url,"asin":asin,"identity_evidence":f"ASIN {asin}; Amazon page title: {page_title}","license":"Amazon product listing gallery","original":True} for u in upgraded[:24]]
