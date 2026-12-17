@@ -970,6 +970,16 @@ async def process_pinterest_job(job_id: str, url: str, job_store: JobStore) -> D
     capabilities = await probe_capabilities()
 
     product = await research_product(url, job_store, job_id)
+    # Lock product identity to one canonical Amazon US ASIN URL before any Pin is built.
+    from amazon_url import extract_asin_from_url, is_amazon_us_product_url, canonicalize_amazon_product_url
+    source_asin = extract_asin_from_url(url)
+    product_asin = str(product.get("asin") or "").strip().upper()
+    if not source_asin or not product_asin or source_asin != product_asin or not is_amazon_us_product_url(url):
+        raise RuntimeError(f"PRODUCT_IDENTITY_BLOCKED: source URL ASIN={source_asin or 'missing'} does not match researched ASIN={product_asin or 'missing'}; no Pins published.")
+    url = canonicalize_amazon_product_url(url, tag="desiredplus-20", preserve_slug=True)
+    product["asin"] = product_asin
+    product["url"] = url
+    product["affiliate_url"] = url
     seo_list = build_four_seo(product)
     scheduled_job = job_store.get(job_id)
     target_board_id = scheduled_job.target_board_id if scheduled_job else None
