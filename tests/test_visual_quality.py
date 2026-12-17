@@ -18,8 +18,8 @@ def _jpg(size=(1200, 1800)):
     b=io.BytesIO(); im.save(b,"JPEG",quality=92); return b.getvalue()
 
 
-def test_pin_contract_is_four():
-    assert PINS_PER_PRODUCT == 4
+def test_pin_contract_is_two():
+    assert PINS_PER_PRODUCT == 2
 
 
 def test_valid_bytes_pass_and_fingerprint():
