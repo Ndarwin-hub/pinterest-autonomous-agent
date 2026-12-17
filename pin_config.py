@@ -1,8 +1,7 @@
 """Canonical Pin-count configuration shared by manual and automated workflows.
-The production workflow is fixed at four Pins per product; legacy environment
-overrides cannot re-enable the retired five-Pin path.
+All Pinterest product publishers import this value; keep Railway and Kaggle aligned.
 """
 from __future__ import annotations
 
-PINS_PER_PRODUCT = 4
-MAX_PINS_PER_PRODUCT = 4
+PINS_PER_PRODUCT = 2
+MAX_PINS_PER_PRODUCT = 2
