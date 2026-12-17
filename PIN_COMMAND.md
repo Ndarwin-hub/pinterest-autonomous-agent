@@ -8,9 +8,9 @@ Behavior:
 - Accept exactly one HTTP(S) product/affiliate URL.
 - Preserve the URL unchanged as the Pinterest destination URL.
 - Forward it to the existing Railway POST `/submit` workflow.
-- Research the product, create up to four Pins, publish each independently, and independently verify each published Pin.
+- Research the product, create up to two Pins, publish each independently, and independently verify each published Pin.
 - Keep successful Pins; never unpublish them because another Pin failed.
-- `completed` = 4/4 verified, `completed_partial` = 1-3/4 verified, `failed` = 0/4.
+- `completed` = 2/2 verified, `completed_partial` = 1/2 verified, `failed` = 0/2.
 - Manual `/submit` remains intact and isolated.
 
 Railway endpoint: `https://web-production-dae68.up.railway.app/submit`
@@ -23,7 +23,7 @@ Do not shorten, rewrite, strip affiliate parameters, substitute another product 
 
 `Run pin N` means N distinct Amazon US products, not N total Pins.
 - Pin 1 = 1 product; Pin 2 = 2 products; ... Pin 10 = 10 products.
-- Each accepted product targets four Pins.
+- Each accepted product targets two Pins.
 
 ### Primary execution
 1. Start from the assistant/GitHub command path.
