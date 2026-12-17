@@ -1,4 +1,4 @@
-"""Final image-diversity gate for the four-Pin workflow.
+"""Final image-diversity gate for the two-Pin workflow.
 
 This boundary validates actual image bytes and compares content fingerprints;
 URL equality is only an additional fast check. No placeholder fallback exists.
