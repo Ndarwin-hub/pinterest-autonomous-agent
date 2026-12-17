@@ -884,6 +884,10 @@ async def publish_and_verify(
     job_id: str,
     pin_index: int,
 ) -> Dict[str, Any]:
+    from amazon_url import extract_asin_from_url, is_amazon_us_product_url
+    expected_asin = extract_asin_from_url(link)
+    if not expected_asin or not is_amazon_us_product_url(link) or "tag=desiredplus-20" not in link:
+        raise RuntimeError("PINTEREST_DESTINATION_PREFLIGHT_BLOCKED: destination must be the canonical Amazon US product URL with desiredplus-20.")
     job_store.update(job_id, progress=f"Publishing Pin {pin_index}/{PINS_PER_PRODUCT}")
     if image_mode == "base64":
         media_source = {"source_type": "image_base64", "content_type": "image/jpeg", "data": image_value}
@@ -907,6 +911,10 @@ async def publish_and_verify(
         verified_data = await run_composio_tool("PINTEREST_GET_PIN", {"pin_id": pin_id}, retries=1)
         if not verified_data or not verified_data.get("id"):
             raise RuntimeError("Pinterest returned no readable Pin after creation")
+        actual_link = str(verified_data.get("link") or verified_data.get("link_url") or verified_data.get("destination_url") or "").strip()
+        actual_asin = extract_asin_from_url(actual_link)
+        if not actual_link or actual_asin != expected_asin or "tag=desiredplus-20" not in actual_link:
+            raise RuntimeError(f"PINTEREST_DESTINATION_VERIFICATION_FAILED: expected ASIN {expected_asin}, Pinterest stored {actual_asin or 'missing'}; the Pin will be removed.")
         media = verified_data.get("media") or {}
         images = media.get("images") or {}
         dims = []
