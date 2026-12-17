@@ -1,6 +1,6 @@
 # Kaggle ↔ Railway video handshake
 
-This interface is additive to the existing Pinterest automation. It does not change Pin A, Pin N, `/submit`, the four-Pin workflow, board routing, or recovery semantics.
+This interface is additive to the existing Pinterest automation. It does not change Pin A, Pin N, `/submit`, the two-Pin workflow, board routing, or recovery semantics.
 
 ## Ownership
 
