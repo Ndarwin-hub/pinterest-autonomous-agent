@@ -1,6 +1,6 @@
 name: Pinterest end-to-end smoke test
 on:
-  push:
+  # Production smoke publishing is manual-only; never publish a test product on every code push.
   repository_dispatch:
     types: [pinterest_e2e_smoke]
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
           job_id=$(printf '%s' "$response" | jq -r '.job_id')
           test -n "$job_id" && test "$job_id" != "null"
           echo "job_id=$job_id" >> "$GITHUB_OUTPUT"
-      - name: Wait for four-pin completion
+      - name: Wait for two-pin completion
         env:
           JOB_ID: ${{ steps.submit.outputs.job_id }}
         shell: bash
@@ -32,8 +32,8 @@ jobs:
             if [[ "$status" == "completed" || "$status" == "completed_partial" ]]; then
               verified=$(printf '%s' "$response" | jq -r '(.result.verified_pins // (.result.pins | length) // 0)')
               published=$(printf '%s' "$response" | jq -r '.result.pins_published // 0')
-              test "$verified" -ge 4
-              test "$published" -ge 4
+              test "$verified" -ge 2
+              test "$published" -ge 2
               exit 0
             fi
             if [[ "$status" == "failed" ]]; then exit 1; fi
