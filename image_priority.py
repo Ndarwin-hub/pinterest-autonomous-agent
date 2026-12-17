@@ -241,8 +241,33 @@ async def get_best_pin_image(product: Dict[str, Any], strategy: Dict[str, Any], 
     locked_product = dict(product)
     locked_product["url"] = canonical
     locked_product["affiliate_url"] = canonical
-    job_store.update(job_id, progress=f"Pin {pin_index}: retrieving exact-ASIN Amazon gallery images")
 
+    # Independently verify the product title displayed by the exact ASIN page.
+    # This check also protects Kaggle's notebook-level gallery override.
+    try:
+        from bs4 import BeautifulSoup
+        import httpx
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}) as client:
+            page = await client.get(f"https://www.amazon.com/dp/{asin}")
+        if page.status_code >= 400 or asin not in page.text.upper():
+            raise RuntimeError(f"Amazon exact-ASIN page unavailable (HTTP {page.status_code}).")
+        soup = BeautifulSoup(page.text, "html.parser")
+        title_node = soup.select_one("#productTitle")
+        verified_title = " ".join((title_node.get_text(" ", strip=True) if title_node else "").split())
+        expected_title = " ".join(str(product.get("name") or product.get("title") or "").split())
+        stop = {"the", "and", "for", "with", "from", "this", "that", "new", "best", "amazon", "product", "pack", "inch", "in", "of", "to", "a", "an"}
+        def title_tokens(value):
+            return {t for t in re.findall(r"[a-z0-9]+", value.lower()) if len(t) > 2 and t not in stop}
+        expected_tokens = title_tokens(expected_title)
+        actual_tokens = title_tokens(verified_title)
+        title_overlap = len(expected_tokens & actual_tokens) / max(1, min(len(expected_tokens), len(actual_tokens)))
+        if not verified_title or len(expected_tokens) < 2 or title_overlap < 0.60:
+            raise RuntimeError(f"Amazon title does not match discovered product (expected={expected_title[:100]!r}, actual={verified_title[:100]!r}, overlap={title_overlap:.2f}).")
+        locked_product["verified_amazon_title"] = verified_title
+    except Exception as exc:
+        raise RuntimeError(f"PRODUCT_TITLE_ASIN_MISMATCH: refusing to publish ASIN {asin}: {exc}") from exc
+
+    job_store.update(job_id, progress=f"Pin {pin_index}: retrieving exact-ASIN Amazon gallery images")
     candidates = await search_amazon_product_images(locked_product)
     exact = []
     for candidate in candidates:
@@ -251,7 +276,7 @@ async def get_best_pin_image(product: Dict[str, Any], strategy: Dict[str, Any], 
         item = dict(candidate)
         item["asin"] = asin
         item["source_url"] = f"https://www.amazon.com/dp/{asin}"
-        item["identity_evidence"] = f"Exact Amazon product page ASIN {asin}; page-title identity verified"
+        item["identity_evidence"] = f"Exact Amazon product page ASIN {asin}; verified title: {locked_product.get('verified_amazon_title') or ''}"
         item["provider"] = "amazon_exact_asin_gallery"
         exact.append(item)
 
