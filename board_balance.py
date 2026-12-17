@@ -14,6 +14,7 @@ Duplicate/history protection is never overridden.
 from __future__ import annotations
 
 import logging
+from pin_config import PINS_PER_PRODUCT
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from board_org import (
@@ -345,10 +346,10 @@ def resolve_board_with_balance(
 def apply_virtual_increment(
     balance: Dict[str, Any],
     board_name: str,
-    pins_per_product: int = 4,
+    pins_per_product: int = PINS_PER_PRODUCT,
 ) -> Dict[str, Any]:
     """
-    After assigning a product (expected +4 Pins), recalculate ranking for the next selection.
+    After assigning a product (expected +PINS_PER_PRODUCT Pins), recalculate ranking for the next selection.
     Does not mutate live Pinterest — only the in-run planning snapshot.
     """
     if not balance.get("available"):
