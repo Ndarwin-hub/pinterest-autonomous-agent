@@ -86,7 +86,7 @@ jobs:
               test "$discovered" -eq "$count"
               test "$accepted" -eq "$count"
               echo "Pin N accepted: $count distinct Amazon US products."
-              echo "Each accepted product enters the existing four-Pin production workflow."
+              echo "Each accepted product enters the existing two-Pin production workflow."
               exit 0
             fi
           done
