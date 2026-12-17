@@ -422,62 +422,65 @@ async def search_amazon_api_images(product:Dict[str,Any])->List[Dict[str,Any]]:
         return []
 
 async def search_amazon_product_images(product:Dict[str,Any])->List[Dict[str,Any]]:
-    """Extract Amazon's exact product-gallery assets; no web-search substitution at this tier."""
-    url=str(product.get("url") or "").strip()
-    if not url: return []
+    """Return images only from the exact Amazon US ASIN page after title identity verification."""
+    from bs4 import BeautifulSoup
+    from amazon_url import extract_asin_from_url, is_amazon_us_product_url
+
+    asin=str(product.get("asin") or "").strip().upper()
+    source_url=str(product.get("url") or product.get("affiliate_url") or "").strip()
+    if not re.fullmatch(r"[A-Z0-9]{10}",asin) or not is_amazon_us_product_url(source_url) or extract_asin_from_url(source_url)!=asin:
+        logger.error("AMAZON_IMAGE_IDENTITY_REJECT asin=%s url=%s",asin,source_url[:180])
+        return []
+    page_url=f"https://www.amazon.com/dp/{asin}"
     try:
-        async with httpx.AsyncClient(timeout=25,follow_redirects=True) as client:
-            r=await client.get(url,headers={"User-Agent":"Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36","Accept-Language":"en-US,en;q=0.9"})
-            if r.status_code>=400: return []
+        async with httpx.AsyncClient(timeout=30,follow_redirects=True,headers={"User-Agent":"Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36","Accept-Language":"en-US,en;q=0.9"}) as client:
+            r=await client.get(page_url)
+            if r.status_code>=400 or not r.text or asin not in r.text.upper():
+                logger.warning("AMAZON_PRODUCT_PAGE_IDENTITY_REJECT asin=%s status=%s",asin,r.status_code)
+                return []
             html=r.text
-        html=(html.replace("\\u002F","/").replace("\\/","/").replace("\\u003A",":")
-              .replace("\\u003D","=").replace("&quot;",'"').replace("&amp;","&"))
+        soup=BeautifulSoup(html,"html.parser")
+        title_node=soup.select_one("#productTitle")
+        page_title=" ".join((title_node.get_text(" ",strip=True) if title_node else "").split())
+        expected=" ".join(str(product.get("name") or product.get("title") or "").split())
+        if not page_title or len(page_title)<8 or not expected:
+            logger.warning("AMAZON_PRODUCT_TITLE_UNVERIFIED asin=%s page_title=%s expected=%s",asin,page_title[:100],expected[:100])
+            return []
+        stop={"the","and","for","with","from","this","that","new","best","amazon","product","pack","inch","in","of","to","a","an"}
+        def tokens(value):
+            return {t for t in re.findall(r"[a-z0-9]+",value.lower()) if len(t)>2 and t not in stop}
+        expected_tokens=tokens(expected); page_tokens=tokens(page_title)
+        overlap=len(expected_tokens & page_tokens)/max(1,min(len(expected_tokens),len(page_tokens)))
+        if len(expected_tokens)<2 or overlap<0.60:
+            logger.error("AMAZON_PRODUCT_TITLE_MISMATCH asin=%s expected=%s actual=%s overlap=%.2f",asin,expected[:140],page_title[:140],overlap)
+            return []
+
         found=[]
-        def add(u):
-            u=str(u or "").strip().replace("\\u0026","&").replace("\\u003d","=")
+        def add(value):
+            u=str(value or "").strip().replace("\\u0026","&").replace("\\u003d","=")
             if u.startswith("//"): u="https:"+u
             if not u.startswith(("http://","https://")): return
             low=u.lower()
-            if not re.search(r"(?:m\\.media-amazon\\.com|images-na\\.ssl-images-amazon\\.com)/images/i/", low, re.I): return
+            if not re.search(r"(?:m\.media-amazon\.com|images-na\.ssl-images-amazon\.com)/images/i/",low,re.I): return
             if any(x in low for x in ("amazon_logo","amazon-logo","social_share","prime_logo","prime-logo","auiclients")): return
-            if re.search(r"\.(?:js|css)(?:[?&]|$)", low): return
-            if not re.search(r"\.(?:jpg|jpeg|png|webp|gif)(?:[?&._-]|$)", low) and "images/i/" in low: return
-            u=re.split(r'["\'<>\\s]',u,1)[0]
+            u=re.split(r'["\\'<>\\s]',u,1)[0]
             if u and u not in found: found.append(u)
-        # Exact Amazon gallery JSON/HTML patterns. Keep this layer narrow so CSS/JS assets cannot enter.
-        # Amazon also embeds the gallery in data-a-dynamic-image/srcset JSON and
-        # sometimes uses the legacy images-na host. Extract every exact /images/I/
-        # asset before falling back to ASIN thumbnail endpoints.
-        for u in re.findall(r'(?:https?:)?//(?:m\\.media-amazon\\.com|images-na\\.ssl-images-amazon\\.com)/images/I/[A-Za-z0-9._%+\\-]+', html, re.I):
-            add(u)
-        for u in re.findall(r'https?:\\\\?/\\\\?/(?:m\\.media-amazon\\.com|images-na\\.ssl-images-amazon\\.com)\\\\?/images\\\\?/I\\\\?/[A-Za-z0-9._%+\\-]+', html, re.I):
-            add(u.replace('\\\\/','/'))
-        for u in re.findall(r'["\'](?:large|hiRes|mainUrl|data-old-hires)["\']\s*:\s*["\']([^"\']+)', html, re.I):
-            add(u)
-        for u in re.findall(r'"(https://m\.media-amazon\.com/images/I/[^"<>\\s]+?\.(?:jpg|jpeg|png|webp|gif))"', html, re.I):
-            add(u)
-        for u in re.findall(r'https://m\.media-amazon\.com/images/I/[^"<>\\s]+?\.(?:jpg|jpeg|png|webp|gif)', html, re.I):
-            add(u)
-        for u in re.findall(r'//m\.media-amazon\.com/images/I/[^"<>\\s]+?\.(?:jpg|jpeg|png|webp|gif)', html, re.I):
-            add(u)
-        # Amazon frequently serves gallery URLs with transform/query suffixes that
-        # do not end in a conventional image extension. Recover those exact I/ assets
-        # as well; identity is still tied to the verified Amazon product page.
-        for u in re.findall(r'https://m\.media-amazon\.com/images/I/[A-Za-z0-9._%+\-]+', html, re.I):
-            add(u)
-        for u in re.findall(r'//m\.media-amazon\.com/images/I/[A-Za-z0-9._%+\-]+', html, re.I):
-            add(u)
-        for u in re.findall(r'https?:\\?/\\?/m\.media-amazon\.com\\?/images\\?/I\\?/[A-Za-z0-9._%+\-]+', html, re.I):
-            add(u.replace('\\\\/','/'))
+        for value in re.findall(r'(?:https?:)?//(?:m\.media-amazon\.com|images-na\.ssl-images-amazon\.com)/images/I/[A-Za-z0-9._%+\\-]+',html,re.I):
+            add(value)
+        for value in re.findall(r'["\\'](?:large|hiRes|mainUrl|data-old-hires)["\\']\\s*:\\s*["\\']([^"\\']+)',html,re.I):
+            add(value)
+        for value in re.findall(r'https?://m\.media-amazon\.com/images/I/[^"<>\\s]+',html,re.I):
+            add(value)
         upgraded=[]
-        for u in found:
-            v=re.sub(r'\._(?:SL|SX|SY|AC_SL|AC_UL)\d+_\.',".",u)
-            if v not in upgraded: upgraded.append(v)
-        logger.info("Amazon gallery extraction asin=%s candidates=%s",str(product.get("asin") or (re.search(r"(?:/dp/|/gp/product/)([A-Z0-9]{10})",url,re.I).group(1) if re.search(r"(?:/dp/|/gp/product/)([A-Z0-9]{10})",url,re.I) else "") or "")[:32],len(upgraded))
-        return [{"url":u,"provider":"amazon_direct","source":"Amazon product gallery","license":"Amazon product listing","original":True} for u in upgraded[:24]]
+        for value in found:
+            value=re.sub(r'\\._(?:SL|SX|SY|AC_SL|AC_UL)\\d+_\\.',".",value)
+            if value not in upgraded: upgraded.append(value)
+        logger.info("EXACT_ASIN_GALLERY asin=%s title_match=%.2f images=%s",asin,overlap,len(upgraded))
+        return [{"url":u,"provider":"amazon_exact_asin_gallery","source":page_url,"source_url":page_url,"asin":asin,"identity_evidence":f"ASIN {asin}; Amazon page title: {page_title}","license":"Amazon product listing gallery","original":True} for u in upgraded[:24]]
     except Exception as exc:
-        logger.warning("Amazon gallery extraction failed: %s",str(exc)[:180])
+        logger.warning("Amazon exact-ASIN gallery extraction failed asin=%s: %s",asin,str(exc)[:180])
         return []
+
 def _search_queries(product:Dict[str,Any],strategy:Dict[str,Any])->List[str]:
     name=(product.get("name") or "product").strip()
     brand=(product.get("brand") or "").strip()
