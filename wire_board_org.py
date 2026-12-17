@@ -9,7 +9,7 @@ from ai_quality_gate import review_batch, generate_image, GEMINI_API_KEY, XAI_AP
 logger=logging.getLogger("pinterest-agent.wire")
 MAX_COMPOSIO_CALLS=40
 MAX_RECOVERY_ROUNDS=1
-# Four Pins x four targeted image-search queries = 16 calls. Reserve extra capacity
+# Two Pins x four targeted image-search queries = 8 calls. Reserve extra capacity
 # for one bounded adaptive recovery refresh without exceeding the job budget.
 MAX_IMAGE_SEARCH_CALLS=25
 _call_budget=contextvars.ContextVar("pinterest_call_budget",default=None)
@@ -20,7 +20,7 @@ class CallBudget:
         if self.used>=self.maximum: raise RuntimeError(f"Composio hard job budget exhausted ({self.maximum} calls); stopping safely.")
         self.used+=1; logger.info("Composio budget %s/%s %s",self.used,self.maximum,slug)
 async def _static_capabilities(agent_mod):
-    return {"composio_search_image":{"connected":bool(getattr(agent_mod,"COMPOSIO_API_KEY","")),"executable":True,"production_tested":False,"kind":"image_search","reason":"Four targeted search angles per Pin, with one adaptive recovery search round available."},"pexels":{"connected":True,"executable":True,"production_tested":False,"kind":"image_search","reason":"Pexels via Composio only when the normal Composio image route is unavailable."},"openai_chatgpt_review":{"connected":bool(OPENAI_API_KEY),"executable":bool(OPENAI_API_KEY),"kind":"visual_quality","reason":"First-priority OpenAI/ChatGPT-compatible visual review when configured."},"gemini_review":{"connected":bool(GEMINI_API_KEY),"executable":bool(GEMINI_API_KEY),"kind":"visual_quality","reason":"Gemini first-pass visual review."},"ai_generation":{"connected":bool(XAI_API_KEY or OPENAI_API_KEY),"executable":bool(XAI_API_KEY or OPENAI_API_KEY),"kind":"image_generation","reason":"Second-stage fallback only."},"pinterest":{"connected":True,"executable":True,"production_tested":True,"kind":"publish","reason":"Existing pipeline."}}
+    return {"composio_search_image":{"connected":bool(getattr(agent_mod,"COMPOSIO_API_KEY","")),"executable":True,"production_tested":False,"kind":"image_search","reason":"Four image-source checks per Pin, with one adaptive recovery round available."},"pexels":{"connected":True,"executable":True,"production_tested":False,"kind":"image_search","reason":"Pexels via Composio only when the normal Composio image route is unavailable."},"openai_chatgpt_review":{"connected":bool(OPENAI_API_KEY),"executable":bool(OPENAI_API_KEY),"kind":"visual_quality","reason":"First-priority OpenAI/ChatGPT-compatible visual review when configured."},"gemini_review":{"connected":bool(GEMINI_API_KEY),"executable":bool(GEMINI_API_KEY),"kind":"visual_quality","reason":"Gemini first-pass visual review."},"ai_generation":{"connected":bool(XAI_API_KEY or OPENAI_API_KEY),"executable":bool(XAI_API_KEY or OPENAI_API_KEY),"kind":"image_generation","reason":"Second-stage fallback only."},"pinterest":{"connected":True,"executable":True,"production_tested":True,"kind":"publish","reason":"Existing pipeline."}}
 def apply_agent_wiring(agent_mod:Any)->None:
     orig_research=agent_mod.research_product; orig_run=agent_mod.run_composio_tool; orig_publish=agent_mod.publish_and_verify
     async def budgeted_run(slug:str,args:Dict[str,Any],retries:int=2):
