@@ -225,7 +225,7 @@ async def lifespan(app:FastAPI):
  await amazon_scheduler.stop_daily_session()
  await amazon_scheduler.stop()
  logger.info("Shutting down...")
-app=FastAPI(title="Pinterest Autonomous Agent",description="Submit a product/affiliate URL. Agent researches, creates four unique Pins with multi-provider images, publishes and verifies.",version="4.0.0",lifespan=lifespan)
+app=FastAPI(title="Pinterest Autonomous Agent",description="Submit a product/affiliate URL. Agent researches, creates two exact-product Pins with Amazon gallery images, publishes and verifies.",version="4.1.0",lifespan=lifespan)
 if MCP_PATH:app.include_router(mcp_router,prefix=MCP_PATH)
 class SubmitRequest(BaseModel):url:str=Field(...,description="Product/affiliate URL. Exact URL preserved as destination for all pins.")
 class SubmitResponse(BaseModel):job_id:str;status:str;message:str
@@ -516,7 +516,7 @@ async def amazon_notification_check(_:bool=Depends(verify_batch_secret)):
 
 @app.post("/batch-submit")
 async def batch_submit(body:BatchSubmitRequest,background_tasks:BackgroundTasks,_:bool=Depends(verify_secret)):
- """Accept a list of already-resolved Amazon US product URLs. Each accepted URL is fed into the existing single-product four-Pin job pipeline unchanged in routing."""
+ """Accept a list of already-resolved Amazon US product URLs. Each accepted URL is fed into the existing single-product two-Pin job pipeline unchanged in routing."""
  if not body.urls:raise HTTPException(status_code=400,detail="urls must be a non-empty list")
  if len(body.urls)>MAX_BATCH:raise HTTPException(status_code=400,detail=f"max {MAX_BATCH} urls per batch")
  prepared=await prepare_batch_items(body.urls)
@@ -536,7 +536,7 @@ async def batch_submit(body:BatchSubmitRequest,background_tasks:BackgroundTasks,
  accepted=sum(1 for r in results if r.get("job_id"))
  skipped=sum(1 for r in results if r.get("status")=="skipped")
  rejected=sum(1 for r in results if r.get("status") in ("rejected","failed") and not r.get("job_id"))
- return {"batch_size":len(body.urls),"accepted":accepted,"skipped":skipped,"rejected":rejected,"results":results,"pipeline":"existing_/submit_job_pipeline","note":"Each accepted URL enters the existing four-Pin research/publish/verify workflow. Poll /status/{job_id} for completion."}
+ return {"batch_size":len(body.urls),"accepted":accepted,"skipped":skipped,"rejected":rejected,"results":results,"pipeline":"existing_/submit_job_pipeline","note":"Each accepted URL enters the existing two-Pin research/publish/verify workflow. Poll /status/{job_id} for completion."}
 
 @app.post("/amazon/discover-submit")
 async def amazon_discover_submit(body:DiscoverSubmitRequest,background_tasks:BackgroundTasks,_:bool=Depends(verify_secret)):
@@ -580,7 +580,7 @@ async def amazon_discover_submit(body:DiscoverSubmitRequest,background_tasks:Bac
  accepted=sum(1 for r in results if r.get("job_id"))
  skipped=sum(1 for r in results if r.get("status")=="skipped")
  rejected=sum(1 for r in results if r.get("status") in ("rejected","failed") and not r.get("job_id"))
- return {"requested":n,"discovered":len(discovered),"accepted":accepted,"skipped":skipped,"rejected":rejected,"results":results,"board_balance":{"available":balance_meta.get("available"),"state":balance_meta.get("state"),"spread":balance_meta.get("spread"),"message":balance_meta.get("message"),"snapshot":balance_meta.get("snapshot")},"pipeline":"existing_/submit_job_pipeline","tag":"desiredplus-20","note":"Discovery used live board pin counts + COMPOSIO_SEARCH_AMAZON + tag injection. Each accepted product uses the existing four-Pin pipeline."}
+ return {"requested":n,"discovered":len(discovered),"accepted":accepted,"skipped":skipped,"rejected":rejected,"results":results,"board_balance":{"available":balance_meta.get("available"),"state":balance_meta.get("state"),"spread":balance_meta.get("spread"),"message":balance_meta.get("message"),"snapshot":balance_meta.get("snapshot")},"pipeline":"existing_/submit_job_pipeline","tag":"desiredplus-20","note":"Discovery used live board pin counts + COMPOSIO_SEARCH_AMAZON + tag injection. Each accepted product uses the existing two-Pin pipeline."}
 
 async def _pin_n_write(request_id:str,data:Dict[str,Any]):
  os.makedirs(PIN_N_REQUEST_DIR,exist_ok=True)
