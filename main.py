@@ -232,7 +232,7 @@ async def lifespan(app:FastAPI):
  await amazon_scheduler.stop_daily_session()
  await amazon_scheduler.stop()
  logger.info("Shutting down...")
-app=FastAPI(title="Pinterest Autonomous Agent",description="Submit a product/affiliate URL. Agent researches, creates two exact-product Pins with Amazon gallery images, publishes and verifies.",version="4.3.0",lifespan=lifespan)
+app=FastAPI(title="Pinterest Autonomous Agent",description="Submit a product/affiliate URL. Agent researches, creates two exact-product Pins with Amazon gallery images, publishes and verifies.",version="4.4.0",lifespan=lifespan)
 if MCP_PATH:app.include_router(mcp_router,prefix=MCP_PATH)
 class SubmitRequest(BaseModel):url:str=Field(...,description="Product/affiliate URL. Exact URL preserved as destination for all pins.")
 class SubmitResponse(BaseModel):job_id:str;status:str;message:str
@@ -275,7 +275,7 @@ async def enqueue_job(url_str:str,background_tasks:BackgroundTasks,target_board_
   if not quota.reserve_job():raise HTTPException(status_code=429,detail={"message":"Monthly safe Pinterest capacity reached; job not started.","quota":quota.snapshot()})
   job_id=str(uuid.uuid4());job=Job(job_id=job_id,url=url_str,status=JobStatus.QUEUED,progress=f"Job accepted — {PINS_PER_PRODUCT}-Pin workflow queued",target_board_id=target_board_id,target_board_name=target_board_name);job_store.save(job);background_tasks.add_task(run_job,job_id,url_str);return SubmitResponse(job_id=job_id,status=JobStatus.QUEUED.value,message=f"Job accepted. {PINS_PER_PRODUCT} Pins will be researched, imaged, published and verified. Poll /status/{{job_id}}")
 @app.get("/health")
-async def health():return {"status":"ok","service":"pinterest-autonomous-agent","version":"4.3.0","build_revision":BUILD_REVISION,"pins_per_product":PINS_PER_PRODUCT,"product_image_policy":IMAGE_POLICY_REVISION,"pin_a_executor":PIN_A_EXECUTOR,"pin_a_worker_rpc_configured":bool(PIN_A_WORKER_SECRET),"destination_policy":"canonical_amazon_us_asin_and_pinterest_readback_verified","quality_patch_version":QUALITY_PATCH_VERSION,"mcp_bridge":bool(MCP_PATH),"amazon":{"credentials_present":not amazon_discovery_dormant(),"source":"composio_amazon","amazon_api_credentials_present":amazon_credentials_present(),"scheduler":amazon_scheduler.status,"scheduler_mode":SCHEDULER_MODE,"required_primary_boards":REQUIRED_PRIMARY_SLOTS,"published_registry_count":registry.count_success()},"time":datetime.now(timezone.utc).isoformat()}
+async def health():return {"status":"ok","service":"pinterest-autonomous-agent","version":"4.4.0","build_revision":BUILD_REVISION,"pins_per_product":PINS_PER_PRODUCT,"product_image_policy":IMAGE_POLICY_REVISION,"pin_a_executor":PIN_A_EXECUTOR,"pin_a_worker_rpc_configured":bool(PIN_A_WORKER_SECRET),"destination_policy":"canonical_amazon_us_asin_and_pinterest_readback_verified","quality_patch_version":QUALITY_PATCH_VERSION,"mcp_bridge":bool(MCP_PATH),"amazon":{"credentials_present":not amazon_discovery_dormant(),"source":"composio_amazon","amazon_api_credentials_present":amazon_credentials_present(),"scheduler":amazon_scheduler.status,"scheduler_mode":SCHEDULER_MODE,"required_primary_boards":REQUIRED_PRIMARY_SLOTS,"published_registry_count":registry.count_success()},"time":datetime.now(timezone.utc).isoformat()}
 @app.get("/quota")
 async def quota_status(_:bool=Depends(verify_secret)):return quota.snapshot()
 @app.post("/submit",response_model=SubmitResponse)
@@ -472,7 +472,7 @@ PIN_A_LEDGER_RPC_OPERATIONS=frozenset({
  "next_recovery_slot","claim_recovery_slot","mark_slot","next_pending_slot",
  "claim_slot","try_begin_batch","complete_batch","historical_selected_asins",
  "enqueue_video_job","close_day","record_scheduler_event","enqueue_pin_a_request",
- "recover_pin_a_requests","claim_next_pin_a_request","finish_pin_a_request"
+ "recover_pin_a_requests","claim_next_pin_a_request","finish_pin_a_request","job_id_used","reconcile_duplicate_successes"
 })
 
 @app.post("/internal/pin-a/ledger",include_in_schema=False)

@@ -48,7 +48,9 @@ class RemotePinALedger:
     def try_begin_batch(self, day, batch_index, owner): return self._call("try_begin_batch", day=day, batch_index=batch_index, owner=owner)
     def complete_batch(self, day, batch_index, owner, status="completed", result_json=None, error=None):
         return self._call("complete_batch", day=day, batch_index=batch_index, owner=owner, status=status, result_json=result_json, error=error)
-    def historical_selected_asins(self, exclude_day=None): return self._call("historical_selected_asins", exclude_day=exclude_day)
+    def historical_selected_asins(self, exclude_day=None, include_current_day=False): return self._call("historical_selected_asins", exclude_day=exclude_day, include_current_day=include_current_day)
+    def job_id_used(self, job_id, day=None, exclude_slot=None): return bool(self._call("job_id_used", job_id=job_id, day=day, exclude_slot=exclude_slot))
+    def reconcile_duplicate_successes(self, day=None): return self._call("reconcile_duplicate_successes", day=day)
     def enqueue_video_job(self, day, batch, slot, asin, product_url, affiliate_url=None, source="pinterest", title=None):
         return self._call("enqueue_video_job", day=day, batch=batch, slot=slot, asin=asin, product_url=product_url, affiliate_url=affiliate_url, source=source, title=title)
     def close_day(self, day=None, reason="daily_session_finished"): return self._call("close_day", day=day, reason=reason)

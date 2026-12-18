@@ -29,6 +29,10 @@ class AmazonScheduler:
   if SCHEDULER_MODE!="external": return {"status":"ignored","reason":"not_external_mode"}
   day=ledger.today_str()
   try:
+   reconciled=ledger.reconcile_duplicate_successes(day)
+   if reconciled.get("count"):logger.warning("Reclassified duplicate successful Pin A slots day=%s slots=%s",day,reconciled.get("corrected_slots"))
+  except Exception as reconcile_error:logger.warning("Duplicate-slot reconciliation unavailable day=%s: %s",day,reconcile_error)
+  try:
    ds=ledger.get_day_status(day); logger.info("Pin A ledger diagnostic day=%s status=%s success_count=%s unfinished=%s",day,ds.get("status"),ds.get("success_count"),ledger.next_unfinished_batch(day))
   except Exception as e: logger.warning("Pin A ledger diagnostic unavailable: %s",e)
   if self._daily_task and not self._daily_task.done():
@@ -193,19 +197,26 @@ class AmazonScheduler:
    logger.exception("Amazon batch %s failed",batch_index);ledger.complete_batch(day,batch_index,owner,status="failed",error=str(e)[:500]);await send_failure_alert(batch=batch_index,reason="unhandled batch exception",details=str(e));raise
   finally:self.status["current_batch"]=None
  async def _process_slot(self,slot,enqueue,wait_job,day,recovery=False):
-  n=int(slot["slot"]);attempts=int(slot.get("replacement_attempts") or 0);exclude=set(ledger.historical_selected_asins(exclude_day=day))
+  n=int(slot["slot"]);attempts=int(slot.get("replacement_attempts") or 0);exclude=set(ledger.historical_selected_asins(exclude_day=day,include_current_day=True))
   while attempts<MAX_REPLACEMENTS_PER_SLOT:
    target_board_name=str(slot.get("target_board_name") or "Everything Else");target_board_id=str(slot.get("target_board_id") or "");logger.info("Amazon slot %s discovery attempt=%s board_serial=%s board=%s",n,attempts+1,slot.get("board_serial"),target_board_name);candidate=await discover_for_board(target_board_name,exclude_asins=exclude)
    if not candidate:logger.warning("Amazon slot %s produced no fresh candidate",n);ledger.mark_slot(n,status="exhausted",day=day,error="no_candidates",inc_replacement=True);return False
-   exclude.add(candidate.get("asin") or "");url=candidate["affiliate_url"];logger.info("Amazon slot %s selected asin=%s board=%s recovery=%s",n,candidate.get("asin"),target_board_name,recovery)
-   if not recovery:ledger.mark_slot(n,status="processing",day=day,selected_asin=candidate.get("asin"),selected_url=url,affiliate_url=url,inc_replacement=True)
+   candidate_asin=str(candidate.get("asin") or "").strip().upper()
+   if not candidate_asin or candidate_asin in exclude:
+    attempts+=1;logger.warning("DUPLICATE_ASIN_BLOCKED slot=%s asin=%s board=%s",n,candidate_asin,target_board_name);continue
+   exclude.add(candidate_asin);url=candidate["affiliate_url"];logger.info("Amazon slot %s selected asin=%s board=%s recovery=%s",n,candidate_asin,target_board_name,recovery)
+   ledger.mark_slot(n,status="processing",day=day,selected_asin=candidate_asin,selected_url=url,affiliate_url=url,inc_replacement=True)
    try:
     force_new_job=recovery or str(slot.get("status") or "") in ("failed_open","partial","deferred","exhausted","processing")
     result=await enqueue(url,target_board_id,target_board_name,force_new=force_new_job)
     logger.info("Amazon slot %s enqueue accepted board=%s job_id=%s status=%s force_new=%s",n,target_board_name,result.get("job_id"),result.get("status"),force_new_job)
    except Exception as e:attempts+=1;logger.exception("Amazon slot %s enqueue failed",n);ledger.mark_slot(n,status="failed_open",day=day,error=str(e)[:500]);continue
    job_id=result.get("job_id")
-   try:ledger.enqueue_video_job(day,(n-1)//BATCH_SIZE+1,n,candidate.get("asin"),url,affiliate_url=url,title=candidate.get("title"),source="pinterest");logger.info("Video follower queued day=%s batch=%s slot=%s asin=%s",day,(n-1)//BATCH_SIZE+1,n,candidate.get("asin"))
+   if job_id and ledger.job_id_used(job_id,day=day,exclude_slot=n):
+    logger.error("DUPLICATE_JOB_ID_BLOCKED slot=%s job_id=%s asin=%s",n,job_id,candidate_asin)
+    ledger.mark_slot(n,status="exhausted",day=day,selected_asin=candidate_asin,selected_url=url,affiliate_url=url,job_id=job_id,pinterest_verified=False,error="duplicate_job_id_blocked")
+    return False
+   try:ledger.enqueue_video_job(day,(n-1)//BATCH_SIZE+1,n,candidate_asin,url,affiliate_url=url,title=candidate.get("title"),source="pinterest");logger.info("Video follower queued day=%s batch=%s slot=%s asin=%s",day,(n-1)//BATCH_SIZE+1,n,candidate_asin)
    except Exception as video_queue_error:logger.exception("Video follower queue failed for slot %s; Pinterest continues unaffected: %s",n,video_queue_error)
    initial_json=json.dumps(result,separators=(",",":"))
    if self.is_pinterest_block_error(initial_json):
@@ -213,7 +224,7 @@ class AmazonScheduler:
    # The enqueue response normally acknowledges the job before Pinterest publishing finishes.
    # Never classify an accepted asynchronous job as failed until its final result is available.
    if str(result.get("status") or "")=="completed" and pinterest_target_verified(result):
-    ledger.mark_slot(n,status="success",day=day,selected_asin=candidate.get("asin"),selected_url=url,affiliate_url=url,pinterest_verified=True,job_id=job_id);return True
+    ledger.mark_slot(n,status="success",day=day,selected_asin=candidate_asin,selected_url=url,affiliate_url=url,pinterest_verified=True,job_id=job_id);return True
    if wait_job and job_id:
     logger.info("Amazon slot %s waiting for job_id=%s",n,job_id)
     try:
@@ -226,9 +237,9 @@ class AmazonScheduler:
     if self.is_pinterest_block_error(combined_error):
      self.activate_pinterest_circuit(combined_error);ledger.mark_slot(n,status="deferred",day=day,job_id=job_id,error="pinterest_rate_or_spam_block");return False
     if pinterest_target_verified(final_result):
-     ledger.mark_slot(n,status="success",day=day,selected_asin=candidate.get("asin"),selected_url=url,affiliate_url=url,pinterest_verified=True,job_id=job_id);return True
+     ledger.mark_slot(n,status="success",day=day,selected_asin=candidate_asin,selected_url=url,affiliate_url=url,pinterest_verified=True,job_id=job_id);return True
     if str(final.get("status") or "")=="completed_partial" and pinterest_any_verified(final_result):
-     ledger.mark_slot(n,status="partial",day=day,selected_asin=candidate.get("asin"),selected_url=url,affiliate_url=url,pinterest_verified=True,job_id=job_id,error="partial_pinterest_publish");return False
+     ledger.mark_slot(n,status="partial",day=day,selected_asin=candidate_asin,selected_url=url,affiliate_url=url,pinterest_verified=True,job_id=job_id,error="partial_pinterest_publish");return False
     attempts+=1
     ledger.mark_slot(n,status="failed_open",day=day,job_id=job_id,error=str(final.get("error") or "pinterest_verification_failed")[:500],inc_replacement=True)
     try: registry.record_blocked(asin=candidate.get("asin"),product_url=url,affiliate_url=url,job_id=job_id,notes="no_verified_pin_published")

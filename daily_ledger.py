@@ -251,24 +251,24 @@ class DailyLedger:
         now=datetime.now(timezone.utc).isoformat()
         with _lock:
             c=self._conn(); c.execute("BEGIN IMMEDIATE")
-            cur=c.execute("UPDATE daily_slots SET status='processing',updated_at=? WHERE day=? AND slot=? AND status IN ('pending','failed_open','exhausted')",(now,day,slot))
+            cur=c.execute("UPDATE daily_slots SET status='processing',updated_at=? WHERE day=? AND slot=? AND (status='pending' OR (status='failed_open' AND (job_id IS NULL OR job_id='')))",(now,day,slot))
             ok=cur.rowcount==1; c.commit(); c.close(); return ok
     def next_pending_slot(self,day=None,slot_min=1,slot_max=SLOT_COUNT):
         day=day or self.today_str()
         with _lock:
-            c=self._conn(); row=c.execute("SELECT slot,target_board_name,target_board_id,slot_kind,status,selected_asin,selected_url,affiliate_url,replacement_attempts,job_id,pinterest_verified,error,completed_at FROM daily_slots WHERE day=? AND slot BETWEEN ? AND ? AND status IN ('pending','failed_open') ORDER BY slot LIMIT 1",(day,slot_min,slot_max)).fetchone(); c.close()
+            c=self._conn(); row=c.execute("SELECT slot,target_board_name,target_board_id,slot_kind,status,selected_asin,selected_url,affiliate_url,replacement_attempts,job_id,pinterest_verified,error,completed_at FROM daily_slots WHERE day=? AND slot BETWEEN ? AND ? AND (status='pending' OR (status='failed_open' AND (job_id IS NULL OR job_id=''))) ORDER BY slot LIMIT 1",(day,slot_min,slot_max)).fetchone(); c.close()
         if not row:return None
         keys=["slot","target_board_name","target_board_id","slot_kind","status","selected_asin","selected_url","affiliate_url","replacement_attempts","job_id","pinterest_verified","error","completed_at"]; d=dict(zip(keys,row)); return d
     def claim_recovery_slot(self,day,slot):
         now=datetime.now(timezone.utc).isoformat()
         with _lock:
             c=self._conn(); c.execute("BEGIN IMMEDIATE")
-            cur=c.execute("UPDATE daily_slots SET status='processing',updated_at=? WHERE day=? AND slot=? AND status IN ('deferred','partial','exhausted')",(now,day,slot))
+            cur=c.execute("UPDATE daily_slots SET status='processing',updated_at=? WHERE day=? AND slot=? AND (job_id IS NULL OR job_id='') AND (status='deferred' OR (status='partial' AND COALESCE(pinterest_verified,0)=0) OR (status='exhausted' AND COALESCE(error,'') NOT LIKE 'final_recovery_exhausted%'))",(now,day,slot))
             ok=cur.rowcount==1; c.commit(); c.close(); return ok
     def next_recovery_slot(self,day=None):
         day=day or self.today_str()
         with _lock:
-            c=self._conn(); row=c.execute("SELECT slot,target_board_name,target_board_id,slot_kind,status,selected_asin,selected_url,affiliate_url,replacement_attempts,job_id,pinterest_verified,error,completed_at FROM daily_slots WHERE day=? AND (status IN ('deferred','partial') OR (status='exhausted' AND COALESCE(error,'') NOT LIKE 'final_recovery_exhausted%')) ORDER BY slot LIMIT 1",(day,)).fetchone(); c.close()
+            c=self._conn(); row=c.execute("SELECT slot,target_board_name,target_board_id,slot_kind,status,selected_asin,selected_url,affiliate_url,replacement_attempts,job_id,pinterest_verified,error,completed_at FROM daily_slots WHERE day=? AND (job_id IS NULL OR job_id='') AND (status='deferred' OR (status='partial' AND COALESCE(pinterest_verified,0)=0) OR (status='exhausted' AND COALESCE(error,'') NOT LIKE 'final_recovery_exhausted%')) ORDER BY slot LIMIT 1",(day,)).fetchone(); c.close()
         if not row:return None
         keys=["slot","target_board_name","target_board_id","slot_kind","status","selected_asin","selected_url","affiliate_url","replacement_attempts","job_id","pinterest_verified","error","completed_at"]
         return dict(zip(keys,row))
@@ -442,14 +442,46 @@ class DailyLedger:
             c.execute("INSERT INTO video_music_state(id,used_json,cycle,last_track) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET used_json=excluded.used_json,cycle=excluded.cycle,last_track=excluded.last_track",(json.dumps(used,separators=(",",":")),cycle,chosen)); c.commit(); c.close()
         return {"track_id":chosen,"cycle":cycle,"used_count":len(used),"pool_size":len(track_ids)}
 
-    def historical_selected_asins(self,exclude_day=None):
-        """ASINs selected by prior daily allocations; prevents a new day from resuming old work."""
+    def historical_selected_asins(self,exclude_day=None,include_current_day=False):
+        """Return previously selected ASINs; optionally include selections already made today."""
         exclude_day=exclude_day or self.today_str()
         with _lock:
             c=self._conn()
-            rows=c.execute("SELECT DISTINCT selected_asin FROM daily_slots WHERE day<>? AND selected_asin IS NOT NULL AND selected_asin<>''",(exclude_day,)).fetchall()
+            if include_current_day:
+                rows=c.execute("SELECT DISTINCT selected_asin FROM daily_slots WHERE selected_asin IS NOT NULL AND selected_asin<>''").fetchall()
+            else:
+                rows=c.execute("SELECT DISTINCT selected_asin FROM daily_slots WHERE day<>? AND selected_asin IS NOT NULL AND selected_asin<>''",(exclude_day,)).fetchall()
             c.close()
-        return {str(r[0]).upper() for r in rows if r and r[0]}
+        return {str(r[0]).strip().upper() for r in rows if r and r[0]}
+
+    def job_id_used(self,job_id,day=None,exclude_slot=None):
+        if not job_id:return False
+        day=day or self.today_str()
+        with _lock:
+            c=self._conn()
+            if exclude_slot is None:
+                row=c.execute("SELECT 1 FROM daily_slots WHERE day=? AND job_id=? LIMIT 1",(day,job_id)).fetchone()
+            else:
+                row=c.execute("SELECT 1 FROM daily_slots WHERE day=? AND job_id=? AND slot<>? LIMIT 1",(day,job_id,exclude_slot)).fetchone()
+            c.close()
+        return bool(row)
+
+    def reconcile_duplicate_successes(self,day=None):
+        """Keep the first success for each ASIN/job ID and reclassify later duplicate slots."""
+        day=day or self.today_str(); now=datetime.now(timezone.utc).isoformat(); corrected=set()
+        with _lock:
+            c=self._conn(); c.execute("BEGIN IMMEDIATE")
+            for column in ("job_id","selected_asin"):
+                rows=c.execute(f"SELECT {column},MIN(slot) FROM daily_slots WHERE day=? AND status='success' AND {column} IS NOT NULL AND {column}<>'' GROUP BY {column} HAVING COUNT(*)>1",(day,)).fetchall()
+                for value,keep_slot in rows:
+                    dup=c.execute(f"SELECT slot FROM daily_slots WHERE day=? AND status='success' AND {column}=? AND slot<>?",(day,value,keep_slot)).fetchall()
+                    corrected.update(int(r[0]) for r in dup)
+            for slot in sorted(corrected):
+                c.execute("UPDATE daily_slots SET status='exhausted',error='duplicate_success_reconciled',pinterest_verified=0,completed_at=?,updated_at=? WHERE day=? AND slot=? AND status='success'",(now,now,day,slot))
+            if corrected:
+                c.execute("UPDATE daily_days SET success_count=MAX(0,success_count-?),status=CASE WHEN success_count-? < ? THEN 'in_progress' ELSE status END,updated_at=? WHERE day=?",(len(corrected),len(corrected),SLOT_COUNT,now,day))
+            c.commit(); c.close()
+        return {"day":day,"corrected_slots":sorted(corrected),"count":len(corrected)}
 
     def is_day_complete(self,day=None):
         s=self.get_day_status(day); return s.get("status") in ("complete","closed") or int(s.get("success_count",0))>=SLOT_COUNT
