@@ -5,6 +5,8 @@ from typing import Any, Dict
 from board_org import detect_product_category, preferred_board_name, find_matching_board, DEFAULT_BOARD_NAME, LEGACY_BOARD_NAMES, LEGACY_BOARD_IDS
 from image_quality import choose_candidates
 from pin_config import PINS_PER_PRODUCT
+if PINS_PER_PRODUCT != 2:
+    raise RuntimeError(f"PIN_COUNT_POLICY_BLOCKED: expected exactly 2 Pins per product, configured {PINS_PER_PRODUCT}.")
 from ai_quality_gate import review_batch, generate_image, GEMINI_API_KEY, XAI_API_KEY, OPENAI_API_KEY
 logger=logging.getLogger("pinterest-agent.wire")
 MAX_COMPOSIO_CALLS=40
@@ -47,15 +49,20 @@ def apply_agent_wiring(agent_mod:Any)->None:
             return await current(board_id,title,description,alt_text,image_mode,image_value,link,job_store,job_id,pin_index)
         return await orig_publish(board_id,title,description,alt_text,image_mode,image_value,link,job_store,job_id,pin_index)
     async def research(url,job_store,job_id):
+        # The submitted Amazon US product URL is the source of truth. Research may
+        # enrich metadata, but it must never replace the destination with another ASIN.
+        from amazon_url import extract_asin_from_url, is_amazon_us_product_url, canonicalize_amazon_product_url
+        source_asin = extract_asin_from_url(url)
+        if not source_asin or not is_amazon_us_product_url(url):
+            raise RuntimeError("PRODUCT_SOURCE_URL_BLOCKED: provide a full Amazon US /dp/ASIN product URL; no Pins published.")
         p=await orig_research(url,job_store,job_id)
-        # Preserve resolved affiliate destination from quality_patch (short-URL canonicalization).
-        # Only fall back to the inbound job URL when research did not set a better destination.
-        resolved = (p.get("affiliate_url") or p.get("url") or "").strip()
-        if resolved and resolved != url and resolved.startswith("http"):
-            p["url"] = resolved
-            p["affiliate_url"] = resolved
-        else:
-            p["url"] = url
+        researched_asin = str(p.get("asin") or extract_asin_from_url(p.get("url") or p.get("affiliate_url") or "") or "").strip().upper()
+        if researched_asin != source_asin:
+            raise RuntimeError(f"PRODUCT_IDENTITY_BLOCKED: source ASIN {source_asin} does not match researched ASIN {researched_asin or 'missing'}; no Pins published.")
+        canonical = canonicalize_amazon_product_url(url, tag="desiredplus-20")
+        p["asin"] = source_asin
+        p["url"] = canonical
+        p["affiliate_url"] = canonical
         p["category"]=detect_product_category(p); return p
     async def board(product,job_store,job_id):
         job_store.update(job_id,progress="Selecting Pinterest board")
