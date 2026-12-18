@@ -98,15 +98,7 @@ jobs:
             esac
           fi
           if [[ "$scheduled_time" == "manual" || "$scheduled_time" == "reconcile" ]]; then delay=0; else
-            delay="$(python3 - "$scheduled_time" <<'PY'
-import sys
-from datetime import datetime
-from zoneinfo import ZoneInfo
-scheduled=sys.argv[1]; now=datetime.now(ZoneInfo("Asia/Kathmandu"))
-target=datetime.combine(now.date(), datetime.strptime(scheduled,"%H:%M").time(), tzinfo=now.tzinfo)
-print(max(0,int((now-target).total_seconds())))
-PY
-)"
+            delay="$(python3 -c 'import sys; from datetime import datetime; from zoneinfo import ZoneInfo; scheduled=sys.argv[1]; now=datetime.now(ZoneInfo("Asia/Kathmandu")); target=datetime.combine(now.date(), datetime.strptime(scheduled,"%H:%M").time(), tzinfo=now.tzinfo); print(max(0,int((now-target).total_seconds())))' "$scheduled_time")"
           fi
           if (( delay >= 600 || queued >= 8 || active >= 8 )); then load_class="HIGH_LOAD_SUSPECTED"
           elif (( delay >= 180 || queued >= 3 || active >= 4 )); then load_class="DELAYED"
@@ -133,11 +125,11 @@ PY
       - name: Wake Pin A (non-blocking) and then activate the scheduler
         if: steps.select.outputs.action == 'run'
         env:
-          ID_TOKEN: ${{{ steps.oidc.outputs.token }}
-          BATCH: ${{{ steps.select.outputs.batch }}
-          SCHEDULED_LOCAL_TIME: ${{{ steps.select.outputs.scheduled_local_time }}
-          GH_RUN_ID: ${{{ github.run_id }}
-          GH_SCHEDULE: ${{{ github.event.schedule || 'manual' }}
+          ID_TOKEN: ${{ steps.oidc.outputs.token }}
+          BATCH: ${{ steps.select.outputs.batch }}
+          SCHEDULED_LOCAL_TIME: ${{ steps.select.outputs.scheduled_local_time }}
+          GH_RUN_ID: ${{ github.run_id }}
+          GH_SCHEDULE: ${{ github.event.schedule || 'manual' }}
         shell: bash
         run: |
           set -euo pipefail
