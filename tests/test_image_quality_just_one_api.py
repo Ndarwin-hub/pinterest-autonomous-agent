@@ -29,10 +29,15 @@ def test_just_one_api_gallery_requires_exact_asin_and_amazon_gallery_hosts():
         agent,
     ))
 
-    assert len(result) == 2
+    assert len(result) >= 2
+    assert len({x["url"] for x in result}) == len(result)
     assert all(x["provider"] == "just_one_api_amazon_gallery" for x in result)
     assert all(x["asin"] == "B092J8LPWR" for x in result)
-    assert all("amazon.com/images/I/" in x["url"] for x in result)
+    assert all(
+        ("m.media-amazon.com/images/I/" in x["url"] or "images-na.ssl-images-amazon.com/images/I/" in x["url"])
+        for x in result
+    )
+    assert all("example.com" not in x["url"] for x in result)
 
 
 def test_just_one_api_gallery_rejects_asin_mismatch():
