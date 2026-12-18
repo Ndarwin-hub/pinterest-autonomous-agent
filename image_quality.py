@@ -413,7 +413,7 @@ async def search_amazon_api_images(product:Dict[str,Any])->List[Dict[str,Any]]:
                 for v in node: walk(v)
         for item in items:
             item_asin=extract_asin_from_item(item) if isinstance(item,dict) else None
-            if item_asin and item_asin!=asin: continue
+            if not item_asin or item_asin!=asin: continue
             walk(item.get("images") if isinstance(item,dict) else {})
         logger.info("Amazon Creators API gallery asin=%s candidates=%s",asin,len(out))
         return out[:24]
@@ -604,67 +604,49 @@ async def search_verified_web_product_page_images(product:Dict[str,Any],num:int=
     except Exception as exc:
         logger.warning("Verified web product-page image search unavailable: %s",str(exc)[:220])
         return []
-
 async def choose_candidates(product:Dict[str,Any],strategy:Dict[str,Any],pin_index:int,used_urls:set,agent_mod:Any)->List[Dict[str,Any]]:
-    """Amazon-first exact-product selector; fall back only when Amazon cannot fill the tier."""
-    target=4
+    """Return only exact-ASIN Amazon gallery images. Never use generic search fallbacks."""
+    from urllib.parse import urlparse
+    from amazon_url import extract_asin_from_url, is_amazon_us_product_url
+
+    asin=str(product.get("asin") or "").strip().upper()
+    source_url=str(product.get("url") or product.get("affiliate_url") or "").strip()
+    if not asin or not is_amazon_us_product_url(source_url) or extract_asin_from_url(source_url)!=asin:
+        logger.error("EXACT_ASIN_IMAGE_SOURCE_BLOCKED asin=%s source=%s",asin,source_url[:180])
+        return []
+
     amazon_api=await search_amazon_api_images(product)
     amazon_cdn=await search_amazon_asin_cdn_images(product)
     amazon_page=await search_amazon_product_images(product)
-    amazon=amazon_api+amazon_cdn+amazon_page
-    amazon_valid=await validate_many([c for c in amazon if c.get("url") and c.get("url") not in used_urls])
-    amazon_valid=[c for c in amazon_valid if c.get("provider") in {"amazon_creators_api","amazon_asin_cdn","amazon_direct","product_page"}]
-    amazon_valid=filter_obvious_non_product(amazon_valid,product)
-    logger.info("AMAZON_IMAGE_TIER asin=%s candidates=%s providers=%s",str(product.get("asin") or "")[:20],len(amazon_valid),sorted(set(str(c.get("provider") or "") for c in amazon_valid)))
-    if len(amazon_valid)>=target:
-        amazon_valid.sort(key=lambda x:(-score(x,product,str(strategy.get("key",""))),not bool(x.get("original",False))))
-        chosen=await _remove_visual_duplicates(amazon_valid[:MAX_CANDIDATES_PER_PIN*2],used_urls)
-        if len(chosen)>=target:
-            logger.info("IMAGE_SOURCE_TIER product=%s tier=amazon_gallery valid=%s selected=%s",str(product.get("asin") or product.get("name",""))[:80],len(amazon_valid),target)
-            return chosen[:target]
-    raw=[]
-    for u in product.get("images") or []:
-        if u and u not in used_urls:
-            raw.append({"url":u,"provider":"product_page","source":"exact product page","license":"product_page","original":True})
-    if len(amazon_valid)<target:
-        queries=_search_queries(product,strategy)
-        for query in queries[:2]:
-            try:
-                found=await agent_mod.search_composio_images(query,num=10)
-                if found: raw.extend(found); break
-            except Exception as exc:
-                logger.warning("Composio image source unavailable; advancing: %s",str(exc)[:300])
-        if not any(c.get("url") for c in raw if c.get("provider")=="composio_search_image"):
-            for query in queries[:2]:
-                found=await search_independent_bing_images(query,num=12)
-                if found: raw.extend(found); break
-        if not any(c.get("url") for c in raw if c.get("provider")=="independent_bing_image"):
-            try: raw.extend(await search_pexels(queries[0],agent_mod))
-            except Exception: pass
-        # Add exact-product web-page evidence as the final trusted fallback.
-        try: raw.extend(await search_verified_web_product_page_images(product,num=12))
-        except Exception as exc: logger.warning("Verified web product-page fallback unavailable: %s",str(exc)[:220])
-    validated=await validate_many([c for c in raw if c.get("url") and c.get("url") not in used_urls])
+    allowed={"amazon_creators_api","amazon_asin_cdn","amazon_exact_asin_gallery"}
+    exact=[]
+    for item in amazon_api+amazon_cdn+amazon_page:
+        if not isinstance(item,dict) or not item.get("url") or item.get("url") in used_urls:
+            continue
+        if item.get("provider") not in allowed:
+            continue
+        host=(urlparse(str(item.get("url") or "")).hostname or "").lower()
+        if host not in {"m.media-amazon.com","images-na.ssl-images-amazon.com"}:
+            continue
+        exact.append(dict(item))
+
+    validated=await validate_many(exact)
+    validated=[c for c in validated if c.get("provider") in allowed and c.get("url")]
     validated=filter_obvious_non_product(validated,product)
-    trusted=[]
-    for c in validated:
-        if c.get("provider")=="product_page" or await _alternative_identity_ok(c,product):
-            if c.get("provider")!="product_page": c["identity_gate"]="passed"
-            trusted.append(c)
-        else:
-            logger.info("IMAGE_REJECT provider=%s reason=product_identity_unverified url=%s",c.get("provider"),str(c.get("url"))[:220])
-    trusted.extend(amazon_valid)
-    if not trusted:
-        logger.info("IMAGE_SOURCE_FAIL product=%s reason=no_exact_product_image_survived",str(product.get("asin") or product.get("name",""))[:80])
+    for item in validated:
+        item["asin"]=asin
+        item["source_url"]=f"https://www.amazon.com/dp/{asin}"
+        item["identity_gate"]="exact_asin_amazon_gallery"
+        item["identity_verified"]=True
+        item["score"]=score(item,product,str(strategy.get("key","")))
+    validated.sort(key=lambda x:(-int(x.get("score") or 0),not bool(x.get("original",False))))
+    chosen=await _remove_visual_duplicates(validated,used_urls)
+    if not chosen:
+        logger.error("EXACT_ASIN_IMAGE_REQUIRED_BLOCKED asin=%s pin=%s; no non-Amazon fallback is permitted",asin,pin_index)
         return []
-    for c in trusted: c["score"]=score(c,product,str(strategy.get("key","")))
-    source_rank={"amazon_creators_api":0,"amazon_asin_cdn":1,"amazon_direct":2,"product_page":3,"composio_search_image":4,"verified_web_product_page":5,"independent_bing_image":6,"pexels":7}
-    def _resolution_tier(x):
-        m=max(int(x.get("width") or 0),int(x.get("height") or 0))
-        return 4 if m>=6000 else 3 if m>=3500 else 2 if m>=2000 else 1 if m>=1200 else 0
-    trusted.sort(key=lambda x:(source_rank.get(str(x.get("provider") or ""),9),-_resolution_tier(x),-int(x.get("score",0)),not bool(x.get("original",False)),-advanced_tiebreak_key(x)[0],-advanced_tiebreak_key(x)[1],-advanced_tiebreak_key(x)[2]))
-    diverse=await _remove_visual_duplicates(trusted[:MAX_CANDIDATES_PER_PIN*3],used_urls)
-    return diverse[:target] if len(diverse)>=target else diverse
+    logger.info("EXACT_ASIN_IMAGE_ONLY asin=%s pin=%s candidates=%s",asin,pin_index,len(chosen))
+    return chosen[:4]
+
 
 async def validate_base64_image(value:str)->Optional[Dict[str,Any]]:
     if not value:return None

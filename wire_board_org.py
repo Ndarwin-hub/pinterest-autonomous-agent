@@ -196,6 +196,15 @@ def apply_agent_wiring(agent_mod:Any)->None:
                     continue
                 s=p["seo"]; im=p["image"]
                 try:
+                    from urllib.parse import urlparse
+                    from amazon_url import extract_asin_from_url
+                    expected_asin=str(product.get("asin") or "").strip().upper()
+                    image_asin=str(im.get("asin") or "").strip().upper()
+                    source_asin=extract_asin_from_url(str(im.get("source_url") or ""))
+                    image_host=(urlparse(str(im.get("url") or im.get("value") or "")).hostname or "").lower()
+                    allowed_image_providers={"amazon_creators_api","amazon_asin_cdn","amazon_exact_asin_gallery"}
+                    if (im.get("provider") not in allowed_image_providers or image_asin!=expected_asin or source_asin!=expected_asin or image_host not in {"m.media-amazon.com","images-na.ssl-images-amazon.com"}):
+                        raise RuntimeError(f"EXACT_ASIN_IMAGE_REQUIRED: blocked provider={im.get('provider')} image_asin={image_asin or 'missing'} expected_asin={expected_asin or 'missing'} source_asin={source_asin or 'missing'} host={image_host or 'missing'}.")
                     from image_quality import validate_base64_image, inspect_image_content
                     if im.get("mode") == "base64":
                         final_check=await validate_base64_image(str(im.get("value") or ""))
