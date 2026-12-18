@@ -7,6 +7,7 @@ from typing import Optional,Dict,Any,List
 from contextlib import asynccontextmanager
 from fastapi import FastAPI,BackgroundTasks,HTTPException,Header,Depends,Request
 from fastapi.responses import StreamingResponse
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel,Field
 from dotenv import load_dotenv
 import jwt
@@ -47,7 +48,7 @@ image_priority.install(agent_module)
 image_diversity_guard.install(agent_module)
 logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"),format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 VIDEO_BRIDGE_SECRET=os.getenv("VIDEO_BRIDGE_SECRET","").strip();PIN_N_REQUEST_DIR=os.getenv("PIN_N_REQUEST_DIR",os.path.join(os.getenv("DATA_DIR","/data" if os.path.exists("/data") else "/tmp"),"pin_n_requests"))
-logger=logging.getLogger("pinterest-agent");_pin_n_tasks:Dict[str,asyncio.Task]={};job_store=JobStore();_enqueue_lock=asyncio.Lock();API_SECRET=os.getenv("API_SECRET","").strip();AMAZON_BATCH_SECRET=os.getenv("AMAZON_BATCH_SECRET","").strip();CLOUDFLARE_WAKE_SECRET=os.getenv("CLOUDFLARE_WAKE_SECRET","").strip();GITHUB_REPO="Ndarwin-hub/pinterest-autonomous-agent";GITHUB_ISSUER="https://token.actions.githubusercontent.com";CLOUDFLARE_TZ="Asia/Kathmandu";CLOUDFLARE_WINDOW_START_MIN=6*60;CLOUDFLARE_WINDOW_END_MIN=14*60;
+logger=logging.getLogger("pinterest-agent");_pin_n_tasks:Dict[str,asyncio.Task]={};job_store=JobStore();_enqueue_lock=asyncio.Lock();API_SECRET=os.getenv("API_SECRET","").strip();AMAZON_BATCH_SECRET=os.getenv("AMAZON_BATCH_SECRET","").strip();CLOUDFLARE_WAKE_SECRET=os.getenv("CLOUDFLARE_WAKE_SECRET","").strip();GITHUB_REPO="Ndarwin-hub/pinterest-autonomous-agent";GITHUB_ISSUER="https://token.actions.githubusercontent.com";CLOUDFLARE_TZ="Asia/Kathmandu";CLOUDFLARE_WINDOW_START_MIN=6*60;CLOUDFLARE_WINDOW_END_MIN=14*60;PIN_A_EXECUTOR=os.getenv("PIN_A_EXECUTOR","web").strip().lower();PIN_A_WORKER_SECRET=os.getenv("PIN_A_WORKER_SECRET","").strip();
 def cloudflare_wake_allowed(now=None):
  from zoneinfo import ZoneInfo
  local=(now or datetime.now(timezone.utc)).astimezone(ZoneInfo(CLOUDFLARE_TZ))
@@ -212,7 +213,11 @@ async def lifespan(app:FastAPI):
   return {"status":"timeout"}
  app.state.amazon_enqueue=_enqueue_for_amazon;app.state.amazon_list_boards=_list_boards_for_amazon;app.state.amazon_wait_job=_wait_job
  await amazon_scheduler.start(enqueue=_enqueue_for_amazon,list_boards=_list_boards_for_amazon,wait_job=_wait_job)
- pin_a_worker=asyncio.create_task(_pin_a_request_worker(),name="pin-a-durable-worker")
+ pin_a_worker=None
+ if PIN_A_EXECUTOR=="worker":
+  logger.info("Pin A execution delegated to dedicated Railway worker; web-local dispatcher disabled")
+ else:
+  pin_a_worker=asyncio.create_task(_pin_a_request_worker(),name="pin-a-durable-worker")
  daily_report_worker=asyncio.create_task(_daily_final_report_worker(),name="daily-final-report-worker")
  await _resume_pin_n_requests()
  yield
@@ -227,7 +232,7 @@ async def lifespan(app:FastAPI):
  await amazon_scheduler.stop_daily_session()
  await amazon_scheduler.stop()
  logger.info("Shutting down...")
-app=FastAPI(title="Pinterest Autonomous Agent",description="Submit a product/affiliate URL. Agent researches, creates two exact-product Pins with Amazon gallery images, publishes and verifies.",version="4.1.0",lifespan=lifespan)
+app=FastAPI(title="Pinterest Autonomous Agent",description="Submit a product/affiliate URL. Agent researches, creates two exact-product Pins with Amazon gallery images, publishes and verifies.",version="4.3.0",lifespan=lifespan)
 if MCP_PATH:app.include_router(mcp_router,prefix=MCP_PATH)
 class SubmitRequest(BaseModel):url:str=Field(...,description="Product/affiliate URL. Exact URL preserved as destination for all pins.")
 class SubmitResponse(BaseModel):job_id:str;status:str;message:str
@@ -246,6 +251,9 @@ class BatchRequest(BaseModel):
  github_queued_runs:int=0
  github_active_runs:int=0
  github_load_class:str="UNKNOWN"
+class PinALedgerRPCRequest(BaseModel):
+ operation:str
+ args:Dict[str,Any]=Field(default_factory=dict)
 class BatchSubmitRequest(BaseModel):
  urls:List[str]=Field(...,min_length=1,max_length=50,description="List of already-resolved Amazon US product/affiliate URLs")
  wait:bool=Field(False,description="If true, wait briefly for job acceptance only; does not wait for full product Pin completion")
@@ -267,7 +275,7 @@ async def enqueue_job(url_str:str,background_tasks:BackgroundTasks,target_board_
   if not quota.reserve_job():raise HTTPException(status_code=429,detail={"message":"Monthly safe Pinterest capacity reached; job not started.","quota":quota.snapshot()})
   job_id=str(uuid.uuid4());job=Job(job_id=job_id,url=url_str,status=JobStatus.QUEUED,progress=f"Job accepted — {PINS_PER_PRODUCT}-Pin workflow queued",target_board_id=target_board_id,target_board_name=target_board_name);job_store.save(job);background_tasks.add_task(run_job,job_id,url_str);return SubmitResponse(job_id=job_id,status=JobStatus.QUEUED.value,message=f"Job accepted. {PINS_PER_PRODUCT} Pins will be researched, imaged, published and verified. Poll /status/{{job_id}}")
 @app.get("/health")
-async def health():return {"status":"ok","service":"pinterest-autonomous-agent","version":"4.2.0","build_revision":BUILD_REVISION,"pins_per_product":PINS_PER_PRODUCT,"product_image_policy":IMAGE_POLICY_REVISION,"destination_policy":"canonical_amazon_us_asin_and_pinterest_readback_verified","quality_patch_version":QUALITY_PATCH_VERSION,"mcp_bridge":bool(MCP_PATH),"amazon":{"credentials_present":not amazon_discovery_dormant(),"source":"composio_amazon","amazon_api_credentials_present":amazon_credentials_present(),"scheduler":amazon_scheduler.status,"scheduler_mode":SCHEDULER_MODE,"required_primary_boards":REQUIRED_PRIMARY_SLOTS,"published_registry_count":registry.count_success()},"time":datetime.now(timezone.utc).isoformat()}
+async def health():return {"status":"ok","service":"pinterest-autonomous-agent","version":"4.3.0","build_revision":BUILD_REVISION,"pins_per_product":PINS_PER_PRODUCT,"product_image_policy":IMAGE_POLICY_REVISION,"pin_a_executor":PIN_A_EXECUTOR,"pin_a_worker_rpc_configured":bool(PIN_A_WORKER_SECRET),"destination_policy":"canonical_amazon_us_asin_and_pinterest_readback_verified","quality_patch_version":QUALITY_PATCH_VERSION,"mcp_bridge":bool(MCP_PATH),"amazon":{"credentials_present":not amazon_discovery_dormant(),"source":"composio_amazon","amazon_api_credentials_present":amazon_credentials_present(),"scheduler":amazon_scheduler.status,"scheduler_mode":SCHEDULER_MODE,"required_primary_boards":REQUIRED_PRIMARY_SLOTS,"published_registry_count":registry.count_success()},"time":datetime.now(timezone.utc).isoformat()}
 @app.get("/quota")
 async def quota_status(_:bool=Depends(verify_secret)):return quota.snapshot()
 @app.post("/submit",response_model=SubmitResponse)
@@ -458,6 +466,37 @@ async def amazon_manual_submit(body:BatchSubmitRequest,background_tasks:Backgrou
   results.append(entry)
  return {"requested":len(body.urls),"accepted":sum(1 for r in results if r.get("job_id")),"skipped":sum(1 for r in results if r.get("status")=="skipped"),"rejected":sum(1 for r in results if r.get("status") in ("rejected","failed") and not r.get("job_id")),"results":results,"pipeline":"existing_/submit_job_pipeline","affiliate_tag":"desiredplus-20"}
 
+PIN_A_LEDGER_RPC_OPERATIONS=frozenset({
+ "today_str","get_day_status","next_unfinished_batch","is_day_complete",
+ "reclaim_orphaned_batches","reclaim_stale_processing","ensure_day",
+ "next_recovery_slot","claim_recovery_slot","mark_slot","next_pending_slot",
+ "claim_slot","try_begin_batch","complete_batch","historical_selected_asins",
+ "enqueue_video_job","close_day","record_scheduler_event","enqueue_pin_a_request",
+ "recover_pin_a_requests","claim_next_pin_a_request","finish_pin_a_request"
+})
+
+@app.post("/internal/pin-a/ledger",include_in_schema=False)
+async def internal_pin_a_ledger(body:PinALedgerRPCRequest,x_pin_a_worker_secret:Optional[str]=Header(None,alias="X-Pin-A-Worker-Secret")):
+ if not PIN_A_WORKER_SECRET:raise HTTPException(status_code=503,detail="Pin A worker RPC secret is not configured")
+ if not x_pin_a_worker_secret or not hmac.compare_digest(x_pin_a_worker_secret,PIN_A_WORKER_SECRET):raise HTTPException(status_code=401,detail="Invalid Pin A worker secret")
+ operation=str(body.operation or "").strip();args=body.args or {}
+ try:
+  if operation=="quota_reserve_job":result=await asyncio.to_thread(quota.reserve_job)
+  elif operation=="quota_record_job":result=await asyncio.to_thread(quota.record_job,bool(args.get("success")))
+  elif operation=="quota_snapshot":result=await asyncio.to_thread(quota.snapshot)
+  elif operation in PIN_A_LEDGER_RPC_OPERATIONS:
+   method=getattr(daily_ledger,operation)
+   result=await asyncio.to_thread(method,**args)
+  else:raise HTTPException(status_code=400,detail="Unsupported Pin A ledger operation")
+  return {"ok":True,"result":jsonable_encoder(result)}
+ except HTTPException:raise
+ except TypeError as exc:
+  logger.warning("Pin A ledger RPC argument error operation=%s",operation)
+  raise HTTPException(status_code=400,detail="Invalid arguments for Pin A ledger operation") from exc
+ except Exception as exc:
+  logger.exception("Pin A ledger RPC failed operation=%s",operation)
+  raise HTTPException(status_code=500,detail="Pin A ledger operation failed") from exc
+
 @app.post("/pin-a")
 async def pin_a_trigger(
     authorization: Optional[str]=Header(None),
@@ -494,11 +533,12 @@ async def pin_a_trigger(
     return {"status":"accepted","pin_a":True,"source":source,"request_id":request_id,"day":day,"request_status":req["status"],"scheduler":"railway_durable_pin_a_worker","message":"Pin A request persisted; Railway worker owns execution and recovery."}
 
 @app.post("/amazon/run-batch")
-async def amazon_run_batch(body:BatchRequest,x_scheduler_secret:Optional[str]=Header(None,alias="X-Scheduler-Secret"),_:bool=Depends(verify_batch_secret)):
+async def amazon_run_batch(body:BatchRequest,x_scheduler_secret:Optional[str]=Header(None,alias="X-Scheduler-Secret"),x_pin_a_source:Optional[str]=Header(None,alias="X-Pin-A-Source"),x_pin_a_request_id:Optional[str]=Header(None,alias="X-Pin-A-Request-ID"),_:bool=Depends(verify_batch_secret)):
  if SCHEDULER_MODE!="external":raise HTTPException(status_code=409,detail="Amazon scheduler is not in external mode")
  day=daily_ledger.today_str()
- pin_a_source="cloudflare-compat" if (x_scheduler_secret and CLOUDFLARE_WAKE_SECRET and hmac.compare_digest(x_scheduler_secret,CLOUDFLARE_WAKE_SECRET)) else "legacy-scheduler"
- if pin_a_source=="cloudflare-compat":
+ cloudflare_authenticated=bool(x_scheduler_secret and CLOUDFLARE_WAKE_SECRET and hmac.compare_digest(x_scheduler_secret,CLOUDFLARE_WAKE_SECRET))
+ pin_a_source=(x_pin_a_source or ("cloudflare-compat" if cloudflare_authenticated else "legacy-scheduler")).strip()[:200]
+ if cloudflare_authenticated:
   allowed,local_now=cloudflare_wake_allowed()
   if not allowed:
    logger.info("Cloudflare compatibility wake ignored outside scheduled window: local_time=%s window=06:00-14:00",local_now.isoformat())
@@ -506,6 +546,13 @@ async def amazon_run_batch(body:BatchRequest,x_scheduler_secret:Optional[str]=He
  daily_ledger.record_scheduler_event(day=day,batch_requested=body.batch,scheduler_run_id=body.scheduler_run_id,scheduled_local_time=body.scheduled_local_time,github_delay_seconds=body.github_delay_seconds,github_queued_runs=body.github_queued_runs,github_active_runs=body.github_active_runs,github_load_class=body.github_load_class)
  logger.info("Pin A compatibility activation via existing /amazon/run-batch source=%s requested_batch=%s github_run=%s",pin_a_source,body.batch,body.scheduler_run_id)
  logger.info("Amazon wake trigger requested_batch=%s github_run=%s delay=%ss queued=%s active=%s load=%s",body.batch,body.scheduler_run_id,body.github_delay_seconds,body.github_queued_runs,body.github_active_runs,body.github_load_class)
+ if PIN_A_EXECUTOR=="worker":
+  request_id=(x_pin_a_request_id or body.scheduler_run_id or f"run-batch:{uuid.uuid4()}").strip()[:200]
+  req=await asyncio.to_thread(daily_ledger.enqueue_pin_a_request,request_id,pin_a_source,day)
+  request_status=str(req.get("status") or "pending")
+  status="already_completed" if request_status=="completed" else "already_running" if request_status=="running" else "accepted"
+  next_batch=await asyncio.to_thread(daily_ledger.next_unfinished_batch,day=day)
+  return {"status":status,"pin_a":True,"pin_a_source":pin_a_source,"request_id":request_id,"request_status":request_status,"scheduler":"dedicated_railway_pin_a_worker","github_trigger_batch":body.batch,"next_batch":next_batch,"day":day,"message":"Pin A request persisted; the dedicated Railway worker owns execution."}
  result=await amazon_scheduler.start_daily_session(app.state.amazon_enqueue,app.state.amazon_list_boards,app.state.amazon_wait_job,trigger_batch=body.batch)
  return {**result,"pin_a":True,"pin_a_source":pin_a_source,"scheduler":"railway_owned_daily_session","github_trigger_batch":body.batch,"day":day,"message":"Existing scheduler trigger also activates the Pin A layer; Railway owns the remaining daily batches and duplicate prevention."}
 @app.post("/amazon/notification-check")

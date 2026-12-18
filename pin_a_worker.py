@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import json
 import uuid
 import httpx
 
@@ -143,7 +144,12 @@ async def request_loop():
 async def _health_handler(reader,writer):
     try:
         await reader.read(2048)
-        body=b'{"status":"ok","service":"pin-a-worker"}'
+        try:
+            day=await asyncio.to_thread(ledger.today_str)
+            payload={"status":"ok","service":"pin-a-worker","ledger_rpc":"ok","day":day}
+        except Exception as exc:
+            payload={"status":"degraded","service":"pin-a-worker","ledger_rpc":"error","error":type(exc).__name__}
+        body=json.dumps(payload,separators=(",",":")).encode()
         writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "+str(len(body)).encode()+b"\r\nConnection: close\r\n\r\n"+body)
         await writer.drain()
     finally:

@@ -169,7 +169,7 @@ jobs:
           printf '%s\n' "$batch_response"
           batch_status=$(printf '%s' "$batch_response" | jq -r '.status // empty')
           case "$batch_status" in
-            session_started|already_running|already_completed|completed|partial|blocked|failed)
+            accepted|session_started|already_running|already_completed|completed|partial|blocked|failed)
               echo "Mandatory scheduler activation returned: $batch_status"
               ;;
             *)
