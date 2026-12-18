@@ -23,6 +23,11 @@ def _asin(v:Any):
 def _affiliate(asin:str,source:Any=None):
  u=str(source or ""); return f"https://www.amazon.com/dp/{asin}?{urlencode({'tag':TAG})}" if not u else (u if "amazon.com" in u and _asin(u) else f"https://www.amazon.com/dp/{asin}?{urlencode({'tag':TAG})}")
 
+def _affiliate_with_title(asin:str,title:str):
+ slug=re.sub(r"[^A-Za-z0-9]+","-",str(title or "")).strip("-")[:90].strip("-")
+ path=f"/{slug}/dp/{asin}" if slug else f"/dp/{asin}"
+ return f"https://www.amazon.com{path}?{urlencode({'tag':TAG})}"
+
 def _parse_search(body:str):
  soup=BeautifulSoup(body,"lxml"); out=[]
  for card in soup.select('div[data-component-type="s-search-result"][data-asin]'):
@@ -91,7 +96,7 @@ async def search(query:str,page:int=1)->List[Dict[str,Any]]:
    product_url=str(item.get("product_url") or item.get("link") or "").strip()
    if not re.fullmatch(r"[A-Z0-9]{10}",asin) or _asin(product_url)!=asin or not title or asin in seen: continue
    seen.add(asin)
-   canonical=_affiliate(asin)
+   canonical=_affiliate_with_title(asin,title)
    photo=str(item.get("product_photo") or "").strip()
    product=dict(item)
    product.update({"asin":asin,"link":product_url,"title":title,"name":title,"url":canonical,"affiliate_url":canonical,"images":[photo] if photo else [],"source":"just_one_api_amazon_search"})
