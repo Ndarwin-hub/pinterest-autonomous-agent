@@ -12,6 +12,8 @@ from dotenv import load_dotenv
 import jwt
 from jwt import PyJWKClient
 load_dotenv()
+BUILD_REVISION=os.getenv("RAILWAY_GIT_COMMIT_SHA","unknown").strip()[:12]
+IMAGE_POLICY_REVISION="exact_asin_amazon_gallery_only_fail_closed_v2"
 import agent as agent_module
 import quality_patch
 QUALITY_PATCH_VERSION=quality_patch.install_identity(agent_module)
@@ -265,7 +267,7 @@ async def enqueue_job(url_str:str,background_tasks:BackgroundTasks,target_board_
   if not quota.reserve_job():raise HTTPException(status_code=429,detail={"message":"Monthly safe Pinterest capacity reached; job not started.","quota":quota.snapshot()})
   job_id=str(uuid.uuid4());job=Job(job_id=job_id,url=url_str,status=JobStatus.QUEUED,progress=f"Job accepted — {PINS_PER_PRODUCT}-Pin workflow queued",target_board_id=target_board_id,target_board_name=target_board_name);job_store.save(job);background_tasks.add_task(run_job,job_id,url_str);return SubmitResponse(job_id=job_id,status=JobStatus.QUEUED.value,message=f"Job accepted. {PINS_PER_PRODUCT} Pins will be researched, imaged, published and verified. Poll /status/{{job_id}}")
 @app.get("/health")
-async def health():return {"status":"ok","service":"pinterest-autonomous-agent","version":"4.1.0","pins_per_product":PINS_PER_PRODUCT,"product_image_policy":"exact_amazon_asin_page_and_title_verified","destination_policy":"canonical_amazon_us_asin_and_pinterest_readback_verified","quality_patch_version":QUALITY_PATCH_VERSION,"mcp_bridge":bool(MCP_PATH),"amazon":{"credentials_present":not amazon_discovery_dormant(),"source":"composio_amazon","amazon_api_credentials_present":amazon_credentials_present(),"scheduler":amazon_scheduler.status,"scheduler_mode":SCHEDULER_MODE,"required_primary_boards":REQUIRED_PRIMARY_SLOTS,"published_registry_count":registry.count_success()},"time":datetime.now(timezone.utc).isoformat()}
+async def health():return {"status":"ok","service":"pinterest-autonomous-agent","version":"4.2.0","build_revision":BUILD_REVISION,"pins_per_product":PINS_PER_PRODUCT,"product_image_policy":IMAGE_POLICY_REVISION,"destination_policy":"canonical_amazon_us_asin_and_pinterest_readback_verified","quality_patch_version":QUALITY_PATCH_VERSION,"mcp_bridge":bool(MCP_PATH),"amazon":{"credentials_present":not amazon_discovery_dormant(),"source":"composio_amazon","amazon_api_credentials_present":amazon_credentials_present(),"scheduler":amazon_scheduler.status,"scheduler_mode":SCHEDULER_MODE,"required_primary_boards":REQUIRED_PRIMARY_SLOTS,"published_registry_count":registry.count_success()},"time":datetime.now(timezone.utc).isoformat()}
 @app.get("/quota")
 async def quota_status(_:bool=Depends(verify_secret)):return quota.snapshot()
 @app.post("/submit",response_model=SubmitResponse)
@@ -643,7 +645,7 @@ async def amazon_pin_count_status(request_id:str,authorization:Optional[str]=Hea
  return state
 
 @app.get("/")
-async def root():return {"service":"Pinterest Autonomous Agent","version":"4.1.0","endpoints":{"health":"GET /health","submit":"POST /submit body: {\"url\": \"<product_url>\"}","status":"GET /status/{job_id}","quota":"GET /quota","amazon_status":"GET /amazon/status","amazon_batch":"POST /amazon/run-batch body: {\"batch\":1|2|3}","batch_submit":"POST /batch-submit body: {\"urls\":[\"<amazon_us_url\",...]}","amazon_discover_submit":"POST /amazon/discover-submit body: {\"count\":N}"},"usage":"Send one product/affiliate URL. System creates 2 verified Pins per product automatically."}
+async def root():return {"service":"Pinterest Autonomous Agent","version":"4.2.0","endpoints":{"health":"GET /health","submit":"POST /submit body: {\"url\": \"<product_url>\"}","status":"GET /status/{job_id}","quota":"GET /quota","amazon_status":"GET /amazon/status","amazon_batch":"POST /amazon/run-batch body: {\"batch\":1|2|3}","batch_submit":"POST /batch-submit body: {\"urls\":[\"<amazon_us_url\",...]}","amazon_discover_submit":"POST /amazon/discover-submit body: {\"count\":N}"},"usage":"Send one product/affiliate URL. System creates 2 verified Pins per product automatically."}
 async def run_job(job_id:str,url:str):
  try:
   job_store.update(job_id,status=JobStatus.RUNNING,progress=f"Starting {PINS_PER_PRODUCT}-pin workflow")
