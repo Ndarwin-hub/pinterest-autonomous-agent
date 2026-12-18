@@ -43,7 +43,11 @@ async def _direct_composio_execute(tool_slug: str, arguments: Dict[str, Any], re
     # The Railway key currently cannot resolve the exposed connected-account nano-ID directly;
     # user-scoped resolution is the compatible path for this existing production entity.
     entity_id = os.getenv("COMPOSIO_ENTITY_ID", "").strip()
-    if entity_id:
+    # Search-toolkit actions are auth-free and must not inherit the connected
+    # entity: that can route them into managed-job execution unavailable to
+    # unattended Railway workers. Connected Pinterest/Gmail tools still use
+    # the configured entity, or an explicit connected-account ID if absent.
+    if entity_id and not tool_slug.upper().startswith("COMPOSIO_SEARCH_"):
         payload["user_id"] = entity_id
     else:
         account = _account_for(tool_slug)
@@ -108,9 +112,11 @@ def _install_composio_transport(agent_mod: Any) -> None:
             except Exception as exc:
                 logger.error("COMPOSIO_TRANSPORT_SELFTEST=FAIL %s", exc)
         try:
-            asyncio.create_task(selftest())
+            loop = asyncio.get_running_loop()
         except RuntimeError:
-            pass
+            logger.info("Composio transport self-test skipped: no running event loop.")
+        else:
+            loop.create_task(selftest())
 
 def install(agent_mod: Any) -> str:
     """Install one canonical section-aware, budget-aware publish/verify function."""
