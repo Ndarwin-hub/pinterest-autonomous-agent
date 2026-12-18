@@ -27,7 +27,22 @@ def apply_agent_wiring(agent_mod:Any)->None:
     orig_research=agent_mod.research_product; orig_run=agent_mod.run_composio_tool; orig_publish=agent_mod.publish_and_verify
     async def budgeted_run(slug:str,args:Dict[str,Any],retries:int=2):
         b=_call_budget.get()
-        if b is None: raise RuntimeError("Composio execution attempted outside managed job budget.")
+        if b is None:
+            # Amazon discovery runs in the scheduler before a per-product publish
+            # job exists. Permit exactly one auth-free Amazon search call in its
+            # own isolated budget; all other out-of-job Composio calls remain blocked.
+            if slug != "COMPOSIO_SEARCH_AMAZON":
+                raise RuntimeError("Composio execution attempted outside managed job budget.")
+            discovery_budget=CallBudget(maximum=1)
+            token=_call_budget.set(discovery_budget)
+            try:
+                discovery_budget.reserve(slug)
+                transport=getattr(agent_mod,"_composio_transport_executor",None)
+                if transport is not None:
+                    return await transport(slug,args or {},retries=0)
+                return await orig_run(slug,args or {},retries=0)
+            finally:
+                _call_budget.reset(token)
         if slug=="PEXELS_SEARCH_PHOTOS":
             if b.pexels_invocations>=5:return {}
             b.pexels_invocations+=1
