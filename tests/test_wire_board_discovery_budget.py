@@ -52,3 +52,23 @@ def test_other_composio_calls_remain_blocked_outside_publish_job():
         asyncio.run(agent.run_composio_tool("PINTEREST_LIST_BOARDS", {}, retries=0))
 
     assert calls == []
+
+
+
+def test_just_one_api_search_is_allowed_with_its_own_one_call_budget():
+    calls = []
+    agent = make_agent(calls)
+    apply_agent_wiring(agent)
+
+    result = asyncio.run(
+        agent.run_composio_tool(
+            "JUST_ONE_API_AMAZON_SEARCH_PRODUCTS",
+            {"keyword": "USB charger", "country": "US", "page": 1},
+            retries=2,
+        )
+    )
+
+    assert result["products"][0]["asin"] == "B012345678"
+    assert len(calls) == 1
+    assert calls[0][0] == "JUST_ONE_API_AMAZON_SEARCH_PRODUCTS"
+    assert calls[0][2] == 0

@@ -88,3 +88,24 @@ def test_connected_account_fallback_is_used_without_entity(monkeypatch):
     payload = FakeClient.captured[-1]["payload"]
     assert payload["connected_account_id"] == "pinterest-account"
     assert "user_id" not in payload
+
+
+
+def test_explicit_just_one_api_account_overrides_entity_id(monkeypatch):
+    FakeClient.captured = []
+    monkeypatch.setattr(runtime_hardening.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setenv("COMPOSIO_API_KEY", "test-key")
+    monkeypatch.setenv("COMPOSIO_ENTITY_ID", "pinterest-entity")
+    monkeypatch.setenv("COMPOSIO_ACCOUNT_JUST_ONE_API_AMAZON_GET_PRODUCT_DETAIL", "just-one-api-account")
+
+    asyncio.run(
+        runtime_hardening._direct_composio_execute(
+            "JUST_ONE_API_AMAZON_GET_PRODUCT_DETAIL",
+            {"asin": "B092J8LPWR", "country": "US"},
+            retries=0,
+        )
+    )
+
+    payload = FakeClient.captured[-1]["payload"]
+    assert payload["connected_account_id"] == "just-one-api-account"
+    assert "user_id" not in payload

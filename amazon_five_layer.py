@@ -75,6 +75,31 @@ async def search(query:str,page:int=1)->List[Dict[str,Any]]:
   products=list(data.get("products") or []) if isinstance(data,dict) else []
   if products: reservoir_put_many(products); log.info("layer1 Composio products=%s",len(products)); return products
  except Exception as e: log.warning("layer1 Composio unavailable: %s",str(e)[:300])
+ # Layer 1b: connected Just One API Amazon US catalog. Its result carries an
+ # exact ASIN, canonical product URL, title, and Amazon product photo; the worker
+ # independently retrieves the same ASIN's full gallery before using any image.
+ try:
+  from agent import run_composio_tool
+  data=await run_composio_tool("JUST_ONE_API_AMAZON_SEARCH_PRODUCTS",{"keyword":query,"country":"US","page":page,"sort_by":"RELEVANCE"},retries=0)
+  if isinstance(data,dict) and isinstance(data.get("data"),dict): data=data["data"]
+  raw=list(data.get("products") or []) if isinstance(data,dict) else []
+  products=[]; seen=set()
+  for item in raw:
+   if not isinstance(item,dict): continue
+   asin=str(item.get("asin") or "").strip().upper()
+   title=str(item.get("product_title") or item.get("title") or "").strip()
+   product_url=str(item.get("product_url") or item.get("link") or "").strip()
+   if not re.fullmatch(r"[A-Z0-9]{10}",asin) or _asin(product_url)!=asin or not title or asin in seen: continue
+   seen.add(asin)
+   canonical=_affiliate(asin)
+   photo=str(item.get("product_photo") or "").strip()
+   product=dict(item)
+   product.update({"asin":asin,"link":product_url,"title":title,"name":title,"url":canonical,"affiliate_url":canonical,"images":[photo] if photo else [],"source":"just_one_api_amazon_search"})
+   products.append(product)
+  if products:
+   reservoir_put_many(products); log.info("layer1b Just One API Amazon products=%s",len(products)); return products
+ except Exception as e:
+  log.warning("layer1b Just One API Amazon unavailable: %s",str(e)[:300])
  # Layer 2: official Amazon Creators API, if credentials + eligibility exist.
  try:
   from amazon_client import AmazonCreatorsClient, amazon_credentials_present

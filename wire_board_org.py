@@ -31,7 +31,7 @@ def apply_agent_wiring(agent_mod:Any)->None:
             # Amazon discovery runs in the scheduler before a per-product publish
             # job exists. Permit exactly one auth-free Amazon search call in its
             # own isolated budget; all other out-of-job Composio calls remain blocked.
-            if slug != "COMPOSIO_SEARCH_AMAZON":
+            if slug not in {"COMPOSIO_SEARCH_AMAZON", "JUST_ONE_API_AMAZON_SEARCH_PRODUCTS"}:
                 raise RuntimeError("Composio execution attempted outside managed job budget.")
             discovery_budget=CallBudget(maximum=1)
             token=_call_budget.set(discovery_budget)

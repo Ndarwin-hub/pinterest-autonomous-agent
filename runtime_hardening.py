@@ -47,12 +47,11 @@ async def _direct_composio_execute(tool_slug: str, arguments: Dict[str, Any], re
     # entity: that can route them into managed-job execution unavailable to
     # unattended Railway workers. Connected Pinterest/Gmail tools still use
     # the configured entity, or an explicit connected-account ID if absent.
-    if entity_id and not tool_slug.upper().startswith("COMPOSIO_SEARCH_"):
+    account = _account_for(tool_slug)
+    if account:
+        payload["connected_account_id"] = account
+    elif entity_id and not tool_slug.upper().startswith("COMPOSIO_SEARCH_"):
         payload["user_id"] = entity_id
-    else:
-        account = _account_for(tool_slug)
-        if account:
-            payload["connected_account_id"] = account
 
     url = f"https://backend.composio.dev/api/v3.1/tools/execute/{tool_slug}"
     headers = {"x-api-key": key, "Content-Type": "application/json"}

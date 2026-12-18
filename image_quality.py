@@ -421,6 +421,72 @@ async def search_amazon_api_images(product:Dict[str,Any])->List[Dict[str,Any]]:
         logger.info("Amazon Creators API image tier unavailable: %s",str(exc)[:220])
         return []
 
+async def search_just_one_api_images(product:Dict[str,Any],agent_mod:Any)->List[Dict[str,Any]]:
+    """Retrieve Amazon gallery images through the connected catalog API, bound to the exact ASIN."""
+    asin=str(product.get("asin") or "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{10}",asin):
+        return []
+    try:
+        result=await agent_mod.run_composio_tool(
+            "JUST_ONE_API_AMAZON_GET_PRODUCT_DETAIL",
+            {"asin":asin,"country":"US"},
+            retries=0,
+        )
+        if not isinstance(result,dict):
+            return []
+        if isinstance(result.get("data"),dict):
+            result=result["data"]
+        if result.get("code") not in (None,0,"0"):
+            logger.warning("Just One API product detail returned code=%s asin=%s",result.get("code"),asin)
+            return []
+        detail=result.get("data") if isinstance(result.get("data"),dict) else result
+        returned_asin=str(detail.get("asin") or "").strip().upper()
+        if returned_asin!=asin:
+            logger.error("JUST_ONE_API_ASIN_MISMATCH requested=%s returned=%s",asin,returned_asin)
+            return []
+        from amazon_url import extract_asin_from_url
+        product_url=str(detail.get("product_url") or "")
+        if product_url and extract_asin_from_url(product_url)!=asin:
+            logger.error("JUST_ONE_API_PRODUCT_URL_MISMATCH asin=%s url=%s",asin,product_url[:180])
+            return []
+        raw=[]
+        for item in detail.get("product_photos_labeled") or []:
+            if isinstance(item,dict): raw.append(item.get("url"))
+        raw.extend(detail.get("product_photos") or [])
+        raw.append(detail.get("product_photo"))
+        out=[]; seen=set()
+        for value in raw:
+            url=str(value or "").strip()
+            if not url.startswith(("https://","http://")) or url in seen:
+                continue
+            from urllib.parse import urlparse
+            parsed=urlparse(url)
+            host=(parsed.hostname or "").lower()
+            if host not in {"m.media-amazon.com","images-na.ssl-images-amazon.com"}:
+                continue
+            if "/images/i/" not in parsed.path.lower():
+                continue
+            low=url.lower()
+            if any(x in low for x in ("amazon_logo","amazon-logo","social_share","prime_logo","prime-logo")):
+                continue
+            seen.add(url)
+            out.append({
+                "url":url,
+                "provider":"just_one_api_amazon_gallery",
+                "source":product_url or f"https://www.amazon.com/dp/{asin}",
+                "source_url":product_url or f"https://www.amazon.com/dp/{asin}",
+                "asin":asin,
+                "identity_evidence":f"Just One API Amazon US product detail returned exact ASIN {asin}",
+                "license":"Amazon product listing gallery",
+                "original":True,
+            })
+        logger.info("Just One API exact-ASIN gallery asin=%s images=%s",asin,len(out))
+        return out[:24]
+    except Exception as exc:
+        logger.warning("Just One API exact-ASIN gallery unavailable asin=%s: %s",asin,str(exc)[:220])
+        return []
+
+
 async def search_amazon_product_images(product:Dict[str,Any])->List[Dict[str,Any]]:
     """Return images only from the exact Amazon US ASIN page after title identity verification."""
     from bs4 import BeautifulSoup
@@ -616,11 +682,12 @@ async def choose_candidates(product:Dict[str,Any],strategy:Dict[str,Any],pin_ind
         return []
 
     amazon_api=await search_amazon_api_images(product)
+    just_one_api=await search_just_one_api_images(product,agent_mod)
     amazon_cdn=await search_amazon_asin_cdn_images(product)
     amazon_page=await search_amazon_product_images(product)
-    allowed={"amazon_creators_api","amazon_asin_cdn","amazon_exact_asin_gallery"}
+    allowed={"amazon_creators_api","just_one_api_amazon_gallery","amazon_asin_cdn","amazon_exact_asin_gallery"}
     exact=[]
-    for item in amazon_api+amazon_cdn+amazon_page:
+    for item in amazon_api+just_one_api+amazon_cdn+amazon_page:
         if not isinstance(item,dict) or not item.get("url") or item.get("url") in used_urls:
             continue
         if item.get("provider") not in allowed:
