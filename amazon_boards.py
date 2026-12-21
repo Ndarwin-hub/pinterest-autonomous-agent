@@ -37,7 +37,7 @@ def ordered_primary_boards(live_items:List[Dict[str,Any]])->List[Dict[str,Any]]:
         seen.add(bid)
         live.append(dict(b))
     # Live Pinterest availability is authoritative. Do not synthesize missing boards:
-    # an unavailable board is skipped and the daily 50-product allocation continues
+    # an unavailable board is skipped and the daily 100-product allocation continues
     # through the remaining eligible boards and the permanent fallback.
     return live
 
@@ -70,7 +70,7 @@ def build_slot_specs(live_items:List[Dict[str,Any]])->Tuple[Optional[List[Dict[s
         info["primary_count"]=0
     cycle=info["primary_boards"]+[{"id":PERMANENT_BOARD_IDS[DEFAULT_BOARD_NAME],"name":DEFAULT_BOARD_NAME}]
     specs=[]
-    for slot in range(1,51):
+    for slot in range(1,101):
         target=cycle[(slot-1)%len(cycle)]
         serial=cycle.index(target)+1
         specs.append({
