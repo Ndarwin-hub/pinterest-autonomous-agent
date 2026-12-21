@@ -196,11 +196,13 @@ class DailyLedger:
                     try: age=now-datetime.fromisoformat(started).timestamp() if started else 0
                     except Exception: age=BATCH_LEASE_SEC+1
                     if age<BATCH_LEASE_SEC: c.commit(); c.close(); return {"acquired":False,"status":"running","owner":old_owner}
-            active=c.execute("SELECT batch_index,owner,started_at FROM batch_runs WHERE day=? AND status='running' AND batch_index<>? LIMIT 1",(day,batch_index)).fetchone()
-            if active:
-                try: age=now-datetime.fromisoformat(active[2]).timestamp() if active[2] else 0
+            active=c.execute("SELECT batch_index,owner,started_at FROM batch_runs WHERE day=? AND status='running' AND batch_index<>?",(day,batch_index)).fetchall()
+            live=[]
+            for item in active:
+                try: age=now-datetime.fromisoformat(item[2]).timestamp() if item[2] else 0
                 except Exception: age=BATCH_LEASE_SEC+1
-                if age<BATCH_LEASE_SEC: c.commit(); c.close(); return {"acquired":False,"status":"busy","active_batch":active[0]}
+                if age<BATCH_LEASE_SEC: live.append(item)
+            if len(live)>=2: c.commit(); c.close(); return {"acquired":False,"status":"busy","active_batch":live[0][0]}
             if row: c.execute("UPDATE batch_runs SET status='running',owner=?,started_at=?,completed_at=NULL,result_json=NULL,error=NULL,updated_at=? WHERE day=? AND batch_index=?",(owner,iso,iso,day,batch_index))
             else: c.execute("INSERT INTO batch_runs(day,batch_index,status,owner,started_at,updated_at) VALUES(?,?,?,?,?,?)",(day,batch_index,"running",owner,iso,iso))
             c.commit(); c.close(); return {"acquired":True,"status":"running"}
