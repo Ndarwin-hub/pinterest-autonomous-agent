@@ -13,6 +13,7 @@ from published_registry import registry
 from amazon_alerts import send_failure_alert
 from pin_config import PINS_PER_PRODUCT
 logger=logging.getLogger("pinterest-agent.amazon_scheduler")
+_discovery_lock=asyncio.Lock()
 SLOT_INTERVAL_SEC=int(os.getenv("AMAZON_SLOT_INTERVAL_SEC",str(48*60)));PIN_BLOCK_COOLDOWN_MIN=int(os.getenv("PINTEREST_BLOCK_COOLDOWN_MIN","30") or "30");PIN_BLOCK_MAX_COOLDOWN_MIN=int(os.getenv("PINTEREST_BLOCK_MAX_COOLDOWN_MIN","360") or "360");SCHEDULER_ENABLED=os.getenv("AMAZON_SCHEDULER_ENABLED","true").lower() in ("1","true","yes");SCHEDULER_MODE=os.getenv("AMAZON_SCHEDULER_MODE","external").strip().lower()
 EnqueueFn=Callable[[str],Awaitable[Dict[str,Any]]];ListBoardsFn=Callable[[],Awaitable[List[Dict[str,Any]]]];WaitJobFn=Callable[[str],Awaitable[Dict[str,Any]]]
 def pinterest_any_verified(result:Dict[str,Any])->bool:
@@ -59,45 +60,37 @@ class AmazonScheduler:
   return {"status":"session_started","day":day,"next_batch":self.status["daily_session"]["next_batch"]}
  async def _daily_loop(self,enqueue,list_boards,wait_job,day,trigger_batch=None):
   try:
-   recovery_mode=False
-   while not self._daily_stop.is_set():
-    if ledger.is_day_complete(day): break
-    if not recovery_mode:
-     batch=ledger.next_unfinished_batch(day,max_batch=SLOT_COUNT//BATCH_SIZE)
-     if batch is None:
-      recovery_mode=True;logger.info("Normal daily pass reached Batch 10/terminal slots; entering final recovery pass.");continue
-     wait_seconds=self.pinterest_circuit_wait_seconds()
-     if wait_seconds>0:
-      logger.warning("Pinterest circuit breaker active; pausing daily session for %ss before the next batch.",wait_seconds)
-      try: await asyncio.wait_for(self._daily_stop.wait(),timeout=wait_seconds)
-      except asyncio.TimeoutError: pass
-      continue
-     result=await self.run_batch(batch,enqueue,list_boards,wait_job)
-     status=str(result.get("status") or "")
-     if status in ("blocked","failed","partial_failure"): logger.warning("Daily session batch %s returned %s; continuing with today's fresh ledger allocation only.",batch,status)
-     if int(batch) >= (SLOT_COUNT // BATCH_SIZE):
-      recovery_mode=True;logger.info("Normal daily pass reached Batch 10/terminal slots; entering final recovery pass.")
-      continue
-    else:
-     slot=ledger.next_recovery_slot(day)
-     if not slot:
-      logger.info("Final recovery pass complete for %s; closing today's session.",day);ledger.close_day(day,reason="final_recovery_complete");break
-     if not ledger.claim_recovery_slot(day,int(slot["slot"])): continue
-     logger.info("Final recovery attempting deferred/partial/exhausted slot %s.",slot["slot"])
-     ok=await self._process_slot(slot,enqueue,wait_job,day,recovery=True)
-     if not ok: ledger.mark_slot(int(slot["slot"]),status="exhausted",day=day,error="final_recovery_exhausted")
+   while not self._daily_stop.is_set() and not ledger.is_day_complete(day):
+    batch=ledger.next_unfinished_batch(day,max_batch=SLOT_COUNT//BATCH_SIZE)
+    if batch is None: break
+    wait_seconds=self.pinterest_circuit_wait_seconds()
+    if wait_seconds>0:
+     try: await asyncio.wait_for(self._daily_stop.wait(),timeout=wait_seconds)
+     except asyncio.TimeoutError: pass
      continue
+    # Two disjoint batches per wave; ledger owns each batch and slot.
+    wave=[batch]
+    if batch+1<=SLOT_COUNT//BATCH_SIZE: wave.append(batch+1)
+    results=await asyncio.gather(*(self.run_batch(b,enqueue,list_boards,wait_job) for b in wave),return_exceptions=True)
+    for b,result in zip(wave,results):
+     if isinstance(result,Exception): logger.error("Batch %s failed: %s",b,result)
+     elif result.get("status")!="completed": logger.warning("Batch %s returned %s",b,result.get("status"))
+    if any(isinstance(r,Exception) or r.get("status")=="blocked" for r in results): break
     try: await asyncio.wait_for(self._daily_stop.wait(),timeout=SLOT_INTERVAL_SEC)
-    except asyncio.TimeoutError:
-     try:
-      import httpx; public_domain=os.getenv("RAILWAY_PUBLIC_DOMAIN","pinterest-autonomous-agent-production.up.railway.app").strip()
-      async with httpx.AsyncClient(timeout=15.0) as client: await client.get(f"https://{public_domain}/health?daily_heartbeat=1")
-     except Exception as heartbeat_error: logger.warning("Daily session heartbeat failed: %s",heartbeat_error)
+    except asyncio.TimeoutError: pass
+   while not self._daily_stop.is_set() and not ledger.is_day_complete(day):
+    slot=ledger.next_recovery_slot(day)
+    if not slot:
+     ledger.close_day(day,reason="final_recovery_complete");break
+    if not ledger.claim_recovery_slot(day,int(slot["slot"])): continue
+    ok=await self._process_slot(slot,enqueue,wait_job,day,recovery=True)
+    if not ok: ledger.mark_slot(int(slot["slot"]),status="exhausted",day=day,error="final_recovery_exhausted")
   except asyncio.CancelledError: raise
   except Exception as e: logger.exception("Daily Amazon session failed: %s",e)
   finally:
-   complete=ledger.is_day_complete(day);self.status["daily_session"]={"running":False,"day":day,"started_at":self.status.get("daily_session",{}).get("started_at"),"completed_at":datetime.now(timezone.utc).isoformat() if complete else None,"next_batch":ledger.next_unfinished_batch(day)};self._daily_task=None;self.status["current_batch"]=None
-   if complete: logger.info("DAILY AMAZON SESSION COMPLETE/CLOSED for %s; service is now idle and may sleep.",day)
+   complete=ledger.is_day_complete(day)
+   self.status["daily_session"]={"running":False,"day":day,"started_at":self.status.get("daily_session",{}).get("started_at"),"completed_at":datetime.now(timezone.utc).isoformat() if complete else None,"next_batch":ledger.next_unfinished_batch(day)}
+   self._daily_task=None;self.status["current_batch"]=None
  async def stop_daily_session(self):
   self._daily_stop.set()
   if self._daily_task:
@@ -189,7 +182,7 @@ class AmazonScheduler:
    ledger.complete_batch(day,batch_index,owner,status=status,result_json=json.dumps(result,separators=(",",":")))
    if status!="completed":await send_failure_alert(batch=batch_index,reason=status,details=json.dumps(result))
    # Video is a sidecar checkpoint only. It never blocks, retries, or changes the Pinterest batch result.
-   if batch_index in (2,4,6,8,10):
+   if batch_index in (2,4,6,8,10,12,14,16,18,20):
     try: asyncio.create_task(on_pinterest_batch_start(day,batch_index),name=f"video-checkpoint-{day}-batch-{batch_index}")
     except Exception as video_trigger_error: logger.warning("Video checkpoint scheduling failed for batch %s; Pinterest result unchanged: %s",batch_index,video_trigger_error)
    return result
@@ -199,13 +192,15 @@ class AmazonScheduler:
  async def _process_slot(self,slot,enqueue,wait_job,day,recovery=False):
   n=int(slot["slot"]);attempts=int(slot.get("replacement_attempts") or 0);exclude=set(ledger.historical_selected_asins(exclude_day=day,include_current_day=True))
   while attempts<MAX_REPLACEMENTS_PER_SLOT:
-   target_board_name=str(slot.get("target_board_name") or "Everything Else");target_board_id=str(slot.get("target_board_id") or "");logger.info("Amazon slot %s discovery attempt=%s board_serial=%s board=%s",n,attempts+1,slot.get("board_serial"),target_board_name);candidate=await discover_for_board(target_board_name,exclude_asins=exclude)
-   if not candidate:logger.warning("Amazon slot %s produced no fresh candidate",n);ledger.mark_slot(n,status="exhausted",day=day,error="no_candidates",inc_replacement=True);return False
-   candidate_asin=str(candidate.get("asin") or "").strip().upper()
-   if not candidate_asin or candidate_asin in exclude:
-    attempts+=1;logger.warning("DUPLICATE_ASIN_BLOCKED slot=%s asin=%s board=%s",n,candidate_asin,target_board_name);continue
-   exclude.add(candidate_asin);url=candidate["affiliate_url"];logger.info("Amazon slot %s selected asin=%s board=%s recovery=%s",n,candidate_asin,target_board_name,recovery)
-   ledger.mark_slot(n,status="processing",day=day,selected_asin=candidate_asin,selected_url=url,affiliate_url=url,inc_replacement=True)
+   async with _discovery_lock:
+    exclude.update(ledger.historical_selected_asins(exclude_day=day,include_current_day=True))
+    target_board_name=str(slot.get("target_board_name") or "Everything Else");target_board_id=str(slot.get("target_board_id") or "");logger.info("Amazon slot %s discovery attempt=%s board_serial=%s board=%s",n,attempts+1,slot.get("board_serial"),target_board_name);candidate=await discover_for_board(target_board_name,exclude_asins=exclude)
+    if not candidate:logger.warning("Amazon slot %s produced no fresh candidate",n);ledger.mark_slot(n,status="exhausted",day=day,error="no_candidates",inc_replacement=True);return False
+    candidate_asin=str(candidate.get("asin") or "").strip().upper()
+    if not candidate_asin or candidate_asin in exclude:
+     attempts+=1;logger.warning("DUPLICATE_ASIN_BLOCKED slot=%s asin=%s board=%s",n,candidate_asin,target_board_name);continue
+    exclude.add(candidate_asin);url=candidate["affiliate_url"];logger.info("Amazon slot %s selected asin=%s board=%s recovery=%s",n,candidate_asin,target_board_name,recovery)
+    ledger.mark_slot(n,status="processing",day=day,selected_asin=candidate_asin,selected_url=url,affiliate_url=url,inc_replacement=True)
    try:
     force_new_job=recovery or str(slot.get("status") or "") in ("failed_open","partial","deferred","exhausted","processing")
     result=await enqueue(url,target_board_id,target_board_name,force_new=force_new_job)
