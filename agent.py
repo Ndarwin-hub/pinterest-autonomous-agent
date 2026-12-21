@@ -913,7 +913,7 @@ async def publish_and_verify(
             raise RuntimeError("Pinterest returned no readable Pin after creation")
         actual_link = str(verified_data.get("link") or verified_data.get("link_url") or verified_data.get("destination_url") or "").strip()
         actual_asin = extract_asin_from_url(actual_link)
-        if not actual_link or actual_asin != expected_asin or "tag=desiredplus-20" not in actual_link:
+        if not actual_link or not is_amazon_us_product_url(actual_link) or actual_asin != expected_asin or "tag=desiredplus-20" not in actual_link:
             raise RuntimeError(f"PINTEREST_DESTINATION_VERIFICATION_FAILED: expected ASIN {expected_asin}, Pinterest stored {actual_asin or 'missing'}; the Pin will be removed.")
         media = verified_data.get("media") or {}
         images = media.get("images") or {}
