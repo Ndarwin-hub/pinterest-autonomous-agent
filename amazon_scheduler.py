@@ -150,6 +150,15 @@ class AmazonScheduler:
  def is_pinterest_block_error(value:Any)->bool:
   text=str(value or "").lower();return any(m in text for m in ("pinterest rate limit exceeded","you've hit a block (pins)","you have hit a block (pins)","combat spam","rate limit block","too many requests"))
  async def run_batch(self,batch_index:int,enqueue,list_boards,wait_job):
+  # Kaggle's notebook overrides the daily loop with a serial caller.
+  # Run each adjacent pair together there; ledger leases prevent reprocessing.
+  if os.path.isdir('/kaggle/working') and batch_index % 2 == 1 and batch_index < SLOT_COUNT // BATCH_SIZE:
+   results=await asyncio.gather(self._run_batch_single(batch_index,enqueue,list_boards,wait_job),self._run_batch_single(batch_index+1,enqueue,list_boards,wait_job),return_exceptions=True)
+   for result in results:
+    if isinstance(result,BaseException): raise result
+   return results[0]
+  return await self._run_batch_single(batch_index,enqueue,list_boards,wait_job)
+ async def _run_batch_single(self,batch_index:int,enqueue,list_boards,wait_job):
   if batch_index < 1 or batch_index > (SLOT_COUNT // BATCH_SIZE):raise ValueError(f"batch must be 1..{SLOT_COUNT // BATCH_SIZE}")
   live=await list_boards();gate=self.gate_status(live)
   if not gate["ready"]:
