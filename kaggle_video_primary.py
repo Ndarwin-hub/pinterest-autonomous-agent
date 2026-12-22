@@ -97,14 +97,14 @@ def normalize_images(row,folder):
         except Exception as exc:
             print("IMAGE_REJECTED",i,str(exc)[:220])
 
-    if not selected:
-        raise RuntimeError("VIDEO_IMAGE_HANDOFF_MISSING:no_verified_exact_product_image")
+    if len(selected)<2:
+        raise RuntimeError("VIDEO_IMAGE_HANDOFF_MISSING:two_distinct_verified_product_images_required")
 
     # Five scenes do not require five source images. Reuse verified exact-product
     # bytes when Amazon exposes fewer views; each scene has independent motion.
     # Never mirror/crop/rotate the source here because that can alter logos/text.
     while len(selected)<5:
-        selected.append(selected[0])
+        selected.append(selected[len(selected)%2])
     return selected[:5]
 
 def _scene_filter(index):
