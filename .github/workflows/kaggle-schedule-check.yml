@@ -1,0 +1,32 @@
+name: Kaggle scheduling capability check
+on:
+  push:
+    paths:
+      - '.github/workflows/kaggle-schedule-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGEL_API_TOKEN }}
+    steps:
+      - name: Inspect Kaggle CLI capabilities
+        run: |
+          set -euo pipefail
+          test -n "${KAGGLE_API_TOKEN:-}"
+          python3 -m pip install -q --upgrade kaggle
+          kaggle kernels --help
+          for k in ndarwin1414/pinterest-agent-video-model-kaggle-copy ndarwin1414/amazon-productvideo-renderer-test; do
+            kaggle kernels status "$k"
+            d=$(mktemp -d)
+            kaggle kernels pull "$k" -p "$d" -m
+            python3 - "$d/kernel-metadata.json" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print("Metadata keys:", sorted(m))
+          print("Schedule fields:", {k:v for k,v in m.items() if 'schedul' in k.lower()})
+          PY
+          done
