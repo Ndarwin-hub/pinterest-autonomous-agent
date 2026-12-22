@@ -30,3 +30,5 @@ jobs:
           print("Schedule fields:", {k:v for k,v in m.items() if 'schedul' in k.lower()})
           PY
           done
+
+# Refresh live notebook status
