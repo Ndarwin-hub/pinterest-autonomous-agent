@@ -6,8 +6,8 @@ from zoneinfo import ZoneInfo
 NPT = ZoneInfo("Asia/Kathmandu")
 WINDOW_START = 6*60
 WINDOW_END = 14*60
-BATCHES = range(1, 11)
-MAX_VIDEOS = 50
+BATCHES = range(1, 21)
+MAX_VIDEOS = 100
 POLL_SECONDS = 45
 RAILWAY = os.getenv("RAILWAY_VIDEO_BASE_URL", "https://web-production-dae68.up.railway.app").rstrip("/")
 WORK = Path("/kaggle/working/video_worker")
@@ -69,12 +69,15 @@ def download_image(url, path):
     path.write_bytes(r.content)
 
 def render_video(row, out):
-    urls = [u for u in json.loads(row.get("image_urls_json") or "[]") if isinstance(u,str) and u.startswith(("http://","https://"))][:4]
-    if len(urls) < 4: raise RuntimeError("VIDEO_IMAGE_HANDOFF_MISSING")
+    urls = [u for u in json.loads(row.get("image_urls_json") or "[]") if isinstance(u,str) and u.startswith(("http://","https://"))]
+    urls = list(dict.fromkeys(urls))[:2]
+    if len(urls) < 2: raise RuntimeError("VIDEO_IMAGE_HANDOFF_MISSING")
     folder = out.parent / "frames"; folder.mkdir(parents=True, exist_ok=True)
     files=[]
     for i,u in enumerate(urls):
         p=folder/f"img{i}.jpg"; download_image(u,p); files.append(p)
+    if len({hashlib.sha256(p.read_bytes()).hexdigest() for p in files}) < 2: raise RuntimeError("VIDEO_IMAGES_IDENTICAL")
+    files = [files[0], files[1], files[0], files[1]]
     title=(row.get("title") or row.get("asin") or "Amazon Product")[:80]
     safe=title.replace("\\","\\\\").replace(":","\\:").replace("'","\\'")
     inputs=[]
