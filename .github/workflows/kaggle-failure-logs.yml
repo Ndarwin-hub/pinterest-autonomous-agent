@@ -19,3 +19,5 @@ jobs:
             kaggle kernels status "$k"
             kaggle kernels logs "$k" 2>&1 | tail -100
           done
+
+# Refresh diagnostic logs
