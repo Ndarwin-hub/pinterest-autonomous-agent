@@ -1,4 +1,4 @@
-name: Kaggle Pinterest notebook push
+name: Restore Kaggle notebooks from staged backup
 on:
   push:
     paths:
@@ -7,26 +7,44 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: kaggle-pinterest-push
+  group: kaggle-restore
   cancel-in-progress: false
 jobs:
-  push:
+  restore:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       KAGGLE_API_TOKEN: ${{ secrets.KAGGEL_API_TOKEN }}
-      KERNEL: ndarwin1414/pinterest-agent-video-model-kaggle-copy
     steps:
+      - uses: actions/checkout@v4
+      - name: Validate credential
+        run: test -n "${KAGGLE_API_TOKEN:-}"
       - name: Install Kaggle CLI
-        run: python3 -m pip install --upgrade kaggle
-      - name: Pull existing notebook
+        run: python3 -m pip install --upgrade kaggle nbformat
+      - name: Restore staged notebooks
+        shell: bash
         run: |
           set -euo pipefail
-          test -n "${KAGGLE_API_TOKEN:-}"
-          mkdir -p /tmp/pinterest
-          kaggle kernels pull "$KERNEL" -p /tmp/pinterest -m
-          test -f /tmp/pinterest/kernel-metadata.json
-      - name: Push notebook version
-        run: kaggle kernels push -p /tmp/pinterest
-      - name: Check execution status
-        run: kaggle kernels status "$KERNEL"
+          base64 -d restore-backups/kaggle-notebooks.zip.b64 > /tmp/backup.zip
+          mkdir -p /tmp/backup
+          unzip -q /tmp/backup.zip -d /tmp/backup
+          for kind in pinterest video; do
+            if [ "$kind" = pinterest ]; then
+              kernel=ndarwin1414/pinterest-agent-video-model-kaggle-copy
+            else
+              kernel=ndarwin1414/amazon-productvideo-renderer-test
+            fi
+            dir="/tmp/restore-$kind"
+            mkdir -p "$dir"
+            kaggle kernels pull "$kernel" -p "$dir" -m
+            python3 - "$dir" "/tmp/backup/$kind.ipynb" <<'PY'
+          import json, pathlib, sys, nbformat
+          d=pathlib.Path(sys.argv[1]); source=pathlib.Path(sys.argv[2])
+          n=nbformat.read(source,as_version=4); nbformat.validate(n)
+          files=list(d.glob('*.ipynb'))
+          if len(files)!=1: raise RuntimeError('Expected one pulled notebook')
+          nbformat.write(n,files[0])
+          PY
+            kaggle kernels push -p "$dir"
+            kaggle kernels status "$kernel"
+          done
