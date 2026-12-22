@@ -71,7 +71,7 @@ class AmazonScheduler:
     # Two disjoint batches per wave; ledger owns each batch and slot.
     wave=[batch]
     if batch+1<=SLOT_COUNT//BATCH_SIZE: wave.append(batch+1)
-    results=await asyncio.gather(*(self.run_batch(b,enqueue,list_boards,wait_job) for b in wave),return_exceptions=True)
+    results=await asyncio.gather(*(self._run_batch_single(b,enqueue,list_boards,wait_job) for b in wave),return_exceptions=True)
     for b,result in zip(wave,results):
      if isinstance(result,Exception): logger.error("Batch %s failed: %s",b,result)
      elif result.get("status")!="completed": logger.warning("Batch %s returned %s",b,result.get("status"))
