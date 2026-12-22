@@ -5,6 +5,9 @@ name: Kaggle Video Primary
 # Run the production schedule inside Kaggle so attached secrets remain available.
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/kaggle-video-primary.yml'
 
 permissions:
   contents: read
