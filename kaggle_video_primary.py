@@ -93,7 +93,7 @@ def normalize_images(row,folder):
                 continue
             seen.add(fp)
             selected.append(clean)
-            if len(selected)>=5: break
+            if len(selected)>=2: break
         except Exception as exc:
             print("IMAGE_REJECTED",i,str(exc)[:220])
 
