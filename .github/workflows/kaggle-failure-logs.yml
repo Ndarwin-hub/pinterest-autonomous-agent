@@ -1,0 +1,21 @@
+name: Kaggle failure logs
+on:
+  push:
+    paths:
+      - '.github/workflows/kaggle-failure-logs.yml'
+permissions:
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGEL_API_TOKEN }}
+    steps:
+      - name: Read failure logs
+        run: |
+          python3 -m pip install -q --upgrade kaggle
+          for k in ndarwin1414/pinterest-agent-video-model-kaggle-copy ndarwin1414/amazon-productvideo-renderer-test; do
+            echo "Notebook: $k"
+            kaggle kernels status "$k"
+            kaggle kernels logs "$k" 2>&1 | tail -100
+          done
