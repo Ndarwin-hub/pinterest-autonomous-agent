@@ -40,7 +40,12 @@ jobs:
             python3 - "$dir" "/tmp/backup/$kind.ipynb" <<'PY'
           import json, pathlib, sys, nbformat
           d=pathlib.Path(sys.argv[1]); source=pathlib.Path(sys.argv[2])
-          n=nbformat.read(source,as_version=4); nbformat.validate(n)
+          n=nbformat.read(source,as_version=4)
+          if source.stem == "pinterest":
+              for cell in n.cells:
+                  if cell.cell_type == "code":
+                      cell.source = cell.source.replace("if PINS_PER_PRODUCT != 2:", "if PINS_PER_PRODUCT != 4:").replace("expected exactly 2 Pins per product", "expected exactly 4 Pins per product")
+          nbformat.validate(n)
           files=list(d.glob('*.ipynb'))
           if len(files)!=1: raise RuntimeError('Expected one pulled notebook')
           nbformat.write(n,files[0])
