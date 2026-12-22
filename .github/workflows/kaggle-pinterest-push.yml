@@ -1,0 +1,32 @@
+name: Kaggle Pinterest notebook push
+on:
+  push:
+    paths:
+      - '.github/workflows/kaggle-pinterest-push.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kaggle-pinterest-push
+  cancel-in-progress: false
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGEL_API_TOKEN }}
+      KERNEL: ndarwin1414/pinterest-agent-video-model-kaggle-copy
+    steps:
+      - name: Install Kaggle CLI
+        run: python3 -m pip install --upgrade kaggle
+      - name: Pull existing notebook
+        run: |
+          set -euo pipefail
+          test -n "${KAGGLE_API_TOKEN:-}"
+          mkdir -p /tmp/pinterest
+          kaggle kernels pull "$KERNEL" -p /tmp/pinterest -m
+          test -f /tmp/pinterest/kernel-metadata.json
+      - name: Push notebook version
+        run: kaggle kernels push -p /tmp/pinterest
+      - name: Check execution status
+        run: kaggle kernels status "$KERNEL"
