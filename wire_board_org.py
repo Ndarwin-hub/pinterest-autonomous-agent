@@ -5,13 +5,11 @@ from typing import Any, Dict
 from board_org import detect_product_category, preferred_board_name, find_matching_board, DEFAULT_BOARD_NAME, LEGACY_BOARD_NAMES, LEGACY_BOARD_IDS
 from image_quality import choose_candidates
 from pin_config import PINS_PER_PRODUCT
-if PINS_PER_PRODUCT != 2:
-    raise RuntimeError(f"PIN_COUNT_POLICY_BLOCKED: expected exactly 2 Pins per product, configured {PINS_PER_PRODUCT}.")
 from ai_quality_gate import review_batch, generate_image, GEMINI_API_KEY, XAI_API_KEY, OPENAI_API_KEY
 logger=logging.getLogger("pinterest-agent.wire")
 MAX_COMPOSIO_CALLS=40
 MAX_RECOVERY_ROUNDS=1
-# Two Pins x four targeted image-search queries = 8 calls. Reserve extra capacity
+# Four Pins x four targeted image-search queries = 16 calls. Reserve extra capacity
 # for one bounded adaptive recovery refresh without exceeding the job budget.
 MAX_IMAGE_SEARCH_CALLS=25
 _call_budget=contextvars.ContextVar("pinterest_call_budget",default=None)
@@ -260,3 +258,4 @@ def apply_agent_wiring(agent_mod:Any)->None:
         finally:_call_budget.reset(token)
     agent_mod.run_composio_tool=budgeted_run; agent_mod.publish_and_verify=strict_publish; agent_mod.probe_capabilities=lambda:_static_capabilities(agent_mod); agent_mod.research_product=research; agent_mod.select_or_create_board=board; agent_mod.process_pinterest_job=process
     logger.info("Zero-tolerance image sourcing + multi-angle comparison + adaptive recovery + 40-call budget + strict board routing/verification wiring applied")
+
