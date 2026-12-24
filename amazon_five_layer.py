@@ -72,39 +72,45 @@ async def _best_sellers(query:str,page:int):
   log.warning("layer5 Amazon Best Sellers failed: %s",str(e)[:300]); return []
 
 async def search(query:str,page:int=1)->List[Dict[str,Any]]:
- # Layer 1: current Composio Amazon route. Admin 403 is non-fatal.
- try:
-  from agent import run_composio_tool
-  data=await run_composio_tool("COMPOSIO_SEARCH_AMAZON",{"query":query,"amazon_domain":"amazon.com","page":page},retries=0)
-  if isinstance(data,dict) and isinstance(data.get("data"),dict): data=data["data"]
-  products=list(data.get("products") or []) if isinstance(data,dict) else []
-  if products: reservoir_put_many(products); log.info("layer1 Composio products=%s",len(products)); return products
- except Exception as e: log.warning("layer1 Composio unavailable: %s",str(e)[:300])
- # Layer 1b: connected Just One API Amazon US catalog. Its result carries an
- # exact ASIN, canonical product URL, title, and Amazon product photo; the worker
- # independently retrieves the same ASIN's full gallery before using any image.
- try:
-  from agent import run_composio_tool
-  data=await run_composio_tool("JUST_ONE_API_AMAZON_SEARCH_PRODUCTS",{"keyword":query,"country":"US","page":page,"sort_by":"RELEVANCE"},retries=0)
-  if isinstance(data,dict) and isinstance(data.get("data"),dict): data=data["data"]
-  raw=list(data.get("products") or []) if isinstance(data,dict) else []
-  products=[]; seen=set()
-  for item in raw:
-   if not isinstance(item,dict): continue
-   asin=str(item.get("asin") or "").strip().upper()
-   title=str(item.get("product_title") or item.get("title") or "").strip()
-   product_url=str(item.get("product_url") or item.get("link") or "").strip()
-   if not re.fullmatch(r"[A-Z0-9]{10}",asin) or _asin(product_url)!=asin or not title or asin in seen: continue
-   seen.add(asin)
-   canonical=_affiliate_with_title(asin,title)
-   photo=str(item.get("product_photo") or "").strip()
-   product=dict(item)
-   product.update({"asin":asin,"link":product_url,"title":title,"name":title,"url":canonical,"affiliate_url":canonical,"images":[photo] if photo else [],"source":"just_one_api_amazon_search"})
-   products.append(product)
-  if products:
-   reservoir_put_many(products); log.info("layer1b Just One API Amazon products=%s",len(products)); return products
- except Exception as e:
-  log.warning("layer1b Just One API Amazon unavailable: %s",str(e)[:300])
+ # Composio/Just One API is optional. When no project-connected account exists,
+ # skip it cleanly instead of repeatedly executing with a stale pg-test user ID.
+ composio_amazon_enabled=os.getenv("PIN_A_DISABLE_COMPOSIO_AMAZON","0").strip().lower() not in ("1","true","yes")
+ if composio_amazon_enabled:
+  # Layer 1: current Composio Amazon route. Admin 403 is non-fatal.
+  try:
+   from agent import run_composio_tool
+   data=await run_composio_tool("COMPOSIO_SEARCH_AMAZON",{"query":query,"amazon_domain":"amazon.com","page":page},retries=0)
+   if isinstance(data,dict) and isinstance(data.get("data"),dict): data=data["data"]
+   products=list(data.get("products") or []) if isinstance(data,dict) else []
+   if products: reservoir_put_many(products); log.info("layer1 Composio products=%s",len(products)); return products
+  except Exception as e: log.warning("layer1 Composio unavailable: %s",str(e)[:300])
+  # Layer 1b: connected Just One API Amazon US catalog. Its result carries an
+  # exact ASIN, canonical product URL, title, and Amazon product photo; the worker
+  # independently retrieves the same ASIN's full gallery before using any image.
+  try:
+   from agent import run_composio_tool
+   data=await run_composio_tool("JUST_ONE_API_AMAZON_SEARCH_PRODUCTS",{"keyword":query,"country":"US","page":page,"sort_by":"RELEVANCE"},retries=0)
+   if isinstance(data,dict) and isinstance(data.get("data"),dict): data=data["data"]
+   raw=list(data.get("products") or []) if isinstance(data,dict) else []
+   products=[]; seen=set()
+   for item in raw:
+    if not isinstance(item,dict): continue
+    asin=str(item.get("asin") or "").strip().upper()
+    title=str(item.get("product_title") or item.get("title") or "").strip()
+    product_url=str(item.get("product_url") or item.get("link") or "").strip()
+    if not re.fullmatch(r"[A-Z0-9]{10}",asin) or _asin(product_url)!=asin or not title or asin in seen: continue
+    seen.add(asin)
+    canonical=_affiliate_with_title(asin,title)
+    photo=str(item.get("product_photo") or "").strip()
+    product=dict(item)
+    product.update({"asin":asin,"link":product_url,"title":title,"name":title,"url":canonical,"affiliate_url":canonical,"images":[photo] if photo else [],"source":"just_one_api_amazon_search"})
+    products.append(product)
+   if products:
+    reservoir_put_many(products); log.info("layer1b Just One API Amazon products=%s",len(products)); return products
+  except Exception as e:
+   log.warning("layer1b Just One API Amazon unavailable: %s",str(e)[:300])
+ else:
+  log.info("Skipping Composio Amazon layers: no project-connected Just One API account; using direct Amazon search.")
  # Layer 2: official Amazon Creators API, if credentials + eligibility exist.
  try:
   from amazon_client import AmazonCreatorsClient, amazon_credentials_present
