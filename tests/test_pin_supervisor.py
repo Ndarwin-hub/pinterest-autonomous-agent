@@ -5,12 +5,12 @@ def _pin(url, i, verified=True):
     return {"pin_id": f"pin-{i}", "verified": verified, "destination_url": url}
 
 
-def test_two_verified_pins_are_completed():
+def test_four_verified_pins_are_completed():
     url = "https://www.amazon.com/dp/B000TEST01?tag=desiredplus-20"
-    result = inspect_result({"pins": [_pin(url, i) for i in range(1, 3)]}, url)
+    result = inspect_result({"pins": [_pin(url, i) for i in range(1, 5)]}, url)
     assert result["pin_supervisor_status"] == "completed"
     assert result["job_status"] == "completed"
-    assert result["pin_supervisor"]["verified_count"] == 2
+    assert result["pin_supervisor"]["verified_count"] == 4
     assert result["pin_supervisor"]["rollback_unpublish"] is False
 
 
