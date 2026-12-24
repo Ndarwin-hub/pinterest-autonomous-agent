@@ -1,70 +1,104 @@
-name: Kaggle batch watchdog
+name: Kaggle daily scheduler
 on:
   schedule:
-    - cron: '23 0 * * *'
-    - cron: '11 1 * * *'
-    - cron: '59 1 * * *'
-    - cron: '47 2 * * *'
-    - cron: '35 3 * * *'
-    - cron: '23 4 * * *'
-    - cron: '11 5 * * *'
-    - cron: '59 5 * * *'
-    - cron: '47 6 * * *'
-    - cron: '35 7 * * *'
+    - cron: '15 0 * * *' # 06:00 Nepal time: Pinterest 8-hour session
+    - cron: '35 8 * * *' # 14:20 Nepal time: video session after Pinterest
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Notebook to start'
+        required: true
+        type: choice
+        options:
+          - pinterest
+          - video
+        default: pinterest
 permissions:
   contents: read
 concurrency:
-  group: kaggle-batch-watchdog
+  group: kaggle-daily-${{ github.event.schedule || inputs.target }}
   cancel-in-progress: false
 jobs:
-  check-and-trigger:
+  start:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       KAGGLE_API_TOKEN: ${{ secrets.KAGGEL_API_TOKEN }}
     steps:
-      - name: Check credential and install CLI
+      - name: Install Kaggle CLI
+        shell: bash
         run: |
           set -euo pipefail
           test -n "${KAGGLE_API_TOKEN:-}" || { echo 'Missing KAGGEL_API_TOKEN'; exit 1; }
           python3 -m pip install -q --upgrade kaggle
-      - name: Check and trigger each notebook
+
+      - name: Select notebook
+        id: select
         shell: bash
         run: |
           set -euo pipefail
-          failed=0
-          for kernel in ndarwin1414/pinterest-agent-video-model-kaggle-copy ndarwin1414/amazon-productvideo-renderer-test; do
-            echo "Checking $kernel"
-            if ! status=$(kaggle kernels status "$kernel" 2>&1); then
-              echo "Unable to determine status; not triggering blindly"
-              failed=1; continue
-            fi
-            echo "$status"
-            case "${status,,}" in
-              *queued*|*running*) echo 'Already active; no duplicate launch'; continue ;;
-              *complete*|*error*|*cancel*|*failed*) ;;
-              *) echo 'Unknown status; not triggering'; failed=1; continue ;;
+          if [[ "${{ github.event_name }}" == "schedule" ]]; then
+            case "${{ github.event.schedule }}" in
+              '15 0 * * *') echo "target=pinterest" >> "$GITHUB_OUTPUT" ;;
+              '35 8 * * *') echo "target=video" >> "$GITHUB_OUTPUT" ;;
+              *) echo 'Unknown schedule'; exit 1 ;;
             esac
-            dir=$(mktemp -d)
-            if ! kaggle kernels pull "$kernel" -p "$dir" -m; then
-              echo 'Pull failed'; rm -rf "$dir"; failed=1; continue
-            fi
-            if ! python3 - "$dir/kernel-metadata.json" "$kernel" <<'PY'
+          else
+            echo "target=${{ inputs.target }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check current status and start one notebook
+        shell: bash
+        env:
+          TARGET: ${{ steps.select.outputs.target }}
+        run: |
+          set -euo pipefail
+          if [[ "$TARGET" == "pinterest" ]]; then
+            kernel="ndarwin1414/pinterest-agent-video-model-kaggle-copy"
+          elif [[ "$TARGET" == "video" ]]; then
+            kernel="ndarwin1414/amazon-productvideo-renderer-test"
+          else
+            echo "Unknown target: $TARGET" >&2; exit 1
+          fi
+          echo "Target=$TARGET kernel=$kernel"
+          status=$(kaggle kernels status "$kernel" 2>&1) || { echo "$status"; exit 1; }
+          echo "$status"
+          case "${status,,}" in
+            *queued*|*running*)
+              echo "Notebook already queued/running; no duplicate launch."
+              exit 0
+              ;;
+            *complete*|*error*|*cancel*|*failed*) ;;
+            *)
+              echo "Unknown Kaggle status; refusing to push blindly." >&2
+              exit 1
+              ;;
+          esac
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          kaggle kernels pull "$kernel" -p "$dir" -m
+          python3 - "$dir/kernel-metadata.json" "$kernel" <<'PY'
           import json,sys
-          m=json.load(open(sys.argv[1]))
-          if m.get("id") != sys.argv[2]: raise SystemExit("Kernel identity mismatch")
+          metadata=json.load(open(sys.argv[1],encoding="utf-8"))
+          if metadata.get("id") != sys.argv[2]:
+              raise SystemExit("Kernel identity mismatch; refusing to push")
           PY
-            then
-              rm -rf "$dir"; failed=1; continue
+          kaggle kernels push -p "$dir"
+          # A production notebook may run for 8 hours. Wait only until Kaggle
+          # confirms it is running; do not keep the GitHub runner occupied.
+          for attempt in $(seq 1 60); do
+            sleep 20
+            status=$(kaggle kernels status "$kernel" 2>&1) || status="status_check_error"
+            echo "poll=$attempt $status"
+            lower="${status,,}"
+            if [[ "$lower" == *running* || "$lower" == *complete* ]]; then
+              echo "Kaggle accepted the run: $status"
+              exit 0
             fi
-            if kaggle kernels push -p "$dir"; then
-              echo 'Launch requested; checking acceptance'
-              sleep 15
-              kaggle kernels status "$kernel" || failed=1
-            else
-              echo 'Launch failed'; failed=1
+            if [[ "$lower" == *error* || "$lower" == *failed* || "$lower" == *cancel* ]]; then
+              echo "Kaggle run failed: $status" >&2
+              exit 1
             fi
-            rm -rf "$dir"
           done
-          exit "$failed"
+          echo "Kaggle run remained queued for 20 minutes; inspect notebook status." >&2
+          exit 1
