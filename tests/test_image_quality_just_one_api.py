@@ -52,3 +52,18 @@ def test_just_one_api_gallery_rejects_asin_mismatch():
         agent,
     ))
     assert result == []
+
+
+def test_amazon_page_title_extractor_uses_product_metadata_when_visible_title_missing():
+    from image_quality import _extract_amazon_product_page_title
+    html = '''<html><head>
+      <meta property="og:title" content="Anker USB C to USB C Cable, 60W Fast Charging Cable">
+      <script type="application/ld+json">{"@type":"Product","name":"Anker USB C to USB C Cable, 60W Fast Charging Cable"}</script>
+    </head><body><div id="dp-container">Product page</div></body></html>'''
+    assert _extract_amazon_product_page_title(html) == "Anker USB C to USB C Cable, 60W Fast Charging Cable"
+
+
+def test_amazon_page_title_extractor_rejects_generic_interstitial_title():
+    from image_quality import _extract_amazon_product_page_title
+    html = '<html><head><title>Amazon.com</title><meta property="og:title" content="Amazon.com"></head></html>'
+    assert _extract_amazon_product_page_title(html) == ""
