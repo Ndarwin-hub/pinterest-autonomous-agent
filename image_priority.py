@@ -245,15 +245,15 @@ async def get_best_pin_image(product: Dict[str, Any], strategy: Dict[str, Any], 
     # Independently verify the product title displayed by the exact ASIN page.
     # This check also protects Kaggle's notebook-level gallery override.
     try:
-        from bs4 import BeautifulSoup
         import httpx
+        from image_quality import _extract_amazon_product_page_title
         async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}) as client:
             page = await client.get(f"https://www.amazon.com/dp/{asin}")
         if page.status_code >= 400 or asin not in page.text.upper():
             raise RuntimeError(f"Amazon exact-ASIN page unavailable (HTTP {page.status_code}).")
-        soup = BeautifulSoup(page.text, "html.parser")
-        title_node = soup.select_one("#productTitle")
-        verified_title = " ".join((title_node.get_text(" ", strip=True) if title_node else "").split())
+        # Reuse the shared parser: Amazon mobile/interstitial variants often omit
+        # #productTitle while exposing the same product identity in metadata/JSON-LD.
+        verified_title = " ".join(_extract_amazon_product_page_title(page.text).split())
         expected_title = " ".join(str(product.get("name") or product.get("title") or "").split())
         stop = {"the", "and", "for", "with", "from", "this", "that", "new", "best", "amazon", "product", "pack", "inch", "in", "of", "to", "a", "an"}
         def title_tokens(value):
