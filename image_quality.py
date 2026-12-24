@@ -534,8 +534,9 @@ def _extract_amazon_product_page_title(html: str) -> str:
                     stack.append(graph)
     for candidate in candidates:
         title = " ".join(str(candidate).replace("\\u0026", "&").split())
-        title = re.sub(r"^Amazon(?:\\.com)?\\s*:\\s*", "", title, flags=re.I).strip()
-        if len(title) >= 8 and not re.fullmatch(r"Amazon(?:\\.com)?", title, flags=re.I):
+        if title.lower().startswith("amazon.com:"):
+            title = title.split(":", 1)[1].strip()
+        if len(title) >= 8 and title.lower() not in {"amazon", "amazon.com"}:
             return title
     return ""
 
