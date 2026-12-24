@@ -487,6 +487,58 @@ async def search_just_one_api_images(product:Dict[str,Any],agent_mod:Any)->List[
         return []
 
 
+
+
+def _extract_amazon_product_page_title(html: str) -> str:
+    """Extract a real product title across Amazon desktop/mobile page variants.
+
+    Amazon sometimes omits #productTitle while still returning product metadata.
+    Metadata is accepted only as a title candidate; the caller still checks the
+    exact ASIN in the page and enforces token overlap against the discovered title.
+    """
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html or "", "html.parser")
+    candidates = []
+    node = soup.select_one("#productTitle")
+    if node:
+        candidates.append(node.get_text(" ", strip=True))
+    for selector in (
+        'meta[property="og:title"]', 'meta[name="twitter:title"]',
+        'meta[name="title"]',
+    ):
+        node = soup.select_one(selector)
+        if node and node.get("content"):
+            candidates.append(str(node.get("content")))
+    if soup.title:
+        candidates.append(soup.title.get_text(" ", strip=True))
+    for node in soup.select('script[type="application/ld+json"]'):
+        raw = node.string or node.get_text()
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+        stack = data if isinstance(data, list) else [data]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, list):
+                stack.extend(item)
+            elif isinstance(item, dict):
+                typ = item.get("@type")
+                types = typ if isinstance(typ, list) else [typ]
+                if any(str(x).lower() == "product" for x in types):
+                    name = item.get("name")
+                    if isinstance(name, str):
+                        candidates.append(name)
+                graph = item.get("@graph")
+                if isinstance(graph, (list, dict)):
+                    stack.append(graph)
+    for candidate in candidates:
+        title = " ".join(str(candidate).replace("\\u0026", "&").split())
+        title = re.sub(r"^Amazon(?:\\.com)?\\s*:\\s*", "", title, flags=re.I).strip()
+        if len(title) >= 8 and not re.fullmatch(r"Amazon(?:\\.com)?", title, flags=re.I):
+            return title
+    return ""
+
 async def search_amazon_product_images(product:Dict[str,Any])->List[Dict[str,Any]]:
     """Return images only from the exact Amazon US ASIN page after title identity verification."""
     from bs4 import BeautifulSoup
@@ -506,8 +558,7 @@ async def search_amazon_product_images(product:Dict[str,Any])->List[Dict[str,Any
                 return []
             html=r.text
         soup=BeautifulSoup(html,"html.parser")
-        title_node=soup.select_one("#productTitle")
-        page_title=" ".join((title_node.get_text(" ",strip=True) if title_node else "").split())
+        page_title=_extract_amazon_product_page_title(html)
         expected=" ".join(str(product.get("name") or product.get("title") or "").split())
         if not page_title or len(page_title)<8 or not expected:
             logger.warning("AMAZON_PRODUCT_TITLE_UNVERIFIED asin=%s page_title=%s expected=%s",asin,page_title[:100],expected[:100])
