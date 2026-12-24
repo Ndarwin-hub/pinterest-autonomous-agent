@@ -221,4 +221,7 @@ async def discover_fifteen(exclude_asins:Optional[Set[str]]=None)->List[Dict[str
  if len(selected)!=15: raise RuntimeError(f"Amazon discovery produced {len(selected)}/15 unique US products")
  return selected
 def composio_ready()->bool:
- return bool(os.getenv("COMPOSIO_API_KEY","").strip() and os.getenv("COMPOSIO_ENTITY_ID","").strip())
+ # A project API key and entity ID alone do not prove that Just One API is
+ # connected to this same project. Require the resolved account ID so a
+ # stale ChatGPT-only connection cannot generate repeated 404s.
+ return bool(os.getenv("COMPOSIO_API_KEY","").strip() and os.getenv("COMPOSIO_ENTITY_ID","").strip() and os.getenv("COMPOSIO_JUST_ONE_API_ACCOUNT_ID","").strip())
