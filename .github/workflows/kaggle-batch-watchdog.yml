@@ -8,10 +8,7 @@ on:
         description: 'Notebook(s) to start'
         required: true
         type: choice
-        options:
-          - both
-          - pinterest
-          - video
+        options: [both, pinterest, video]
         default: both
 permissions:
   contents: read
@@ -38,29 +35,18 @@ jobs:
           test -n "${KAGGLE_API_TOKEN:-}" || { echo 'Missing KAGGEL_API_TOKEN'; exit 1; }
           python3 -m pip install -q --upgrade kaggle
 
-      - name: Select notebook
-        id: select
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$TARGET" == "pinterest" ]]; then
-            echo "kernel=ndarwin1414/pinterest-agent-video-model-kaggle-copy" >> "$GITHUB_OUTPUT"
-          elif [[ "$TARGET" == "video" ]]; then
-            echo "kernel=ndarwin1414/amazon-productvideo-renderer-test" >> "$GITHUB_OUTPUT"
-          else
-            echo "Unknown target: $TARGET" >&2; exit 1
-          fi
-
-      - name: Check status, pull, and validate notebook identity
+      - name: Prepare selected notebook
+        id: prepare
         shell: bash
         env:
-          KERNEL: ${{ steps.select.outputs.kernel }}
+          KERNEL: ${{ matrix.target == 'pinterest' && 'ndarwin1414/pinterest-agent-video-model-kaggle-copy' || 'ndarwin1414/amazon-productvideo-renderer-test' }}
         run: |
           set -euo pipefail
           status=$(kaggle kernels status "$KERNEL" 2>&1) || { echo "$status"; exit 1; }
           echo "$status"
           case "${status,,}" in
             *queued*|*running*)
+              echo "skip=true" >> "$GITHUB_OUTPUT"
               echo "Notebook already queued/running; no duplicate launch."
               exit 0
               ;;
@@ -71,7 +57,7 @@ jobs:
               ;;
           esac
           dir=$(mktemp -d)
-          echo "$dir" >> "$GITHUB_ENV"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
           kaggle kernels pull "$KERNEL" -p "$dir" -m
           python3 - "$dir/kernel-metadata.json" "$KERNEL" <<'PY'
           import json,sys
@@ -80,12 +66,14 @@ jobs:
               raise SystemExit("Kernel identity mismatch; refusing to push")
           PY
 
-      - name: Align video worker to the shared 06:00 start and wait for Pinterest output
-        if: matrix.target == 'video'
+      - name: Align video worker to shared 06:00 start and wait for Pinterest output
+        if: matrix.target == 'video' && steps.prepare.outputs.skip != 'true'
         shell: bash
+        env:
+          DIR: ${{ steps.prepare.outputs.dir }}
         run: |
           set -euo pipefail
-          python3 - "$dir" <<'PY'
+          python3 - "$DIR" <<'PY'
           import json, pathlib, sys
           root=pathlib.Path(sys.argv[1])
           files=list(root.glob("*.ipynb"))
@@ -152,12 +140,14 @@ jobs:
           PY
 
       - name: Push and start notebook
+        if: steps.prepare.outputs.skip != 'true'
         shell: bash
         env:
-          KERNEL: ${{ steps.select.outputs.kernel }}
+          KERNEL: ${{ matrix.target == 'pinterest' && 'ndarwin1414/pinterest-agent-video-model-kaggle-copy' || 'ndarwin1414/amazon-productvideo-renderer-test' }}
+          DIR: ${{ steps.prepare.outputs.dir }}
         run: |
           set -euo pipefail
-          kaggle kernels push -p "$dir"
+          kaggle kernels push -p "$DIR"
           for attempt in $(seq 1 60); do
             sleep 20
             status=$(kaggle kernels status "$KERNEL" 2>&1) || status="status_check_error"
