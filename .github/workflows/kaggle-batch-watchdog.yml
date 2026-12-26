@@ -1,29 +1,35 @@
 name: Kaggle daily scheduler
 on:
   schedule:
-    - cron: '15 0 * * *' # 06:00 Nepal time: Pinterest 8-hour session
-    - cron: '35 8 * * *' # 14:20 Nepal time: video session after Pinterest
+    - cron: '15 0 * * *' # Both notebooks start at 06:00 Nepal time
   workflow_dispatch:
     inputs:
       target:
-        description: 'Notebook to start'
+        description: 'Notebook(s) to start'
         required: true
         type: choice
         options:
+          - both
           - pinterest
           - video
-        default: pinterest
+        default: both
 permissions:
   contents: read
-concurrency:
-  group: kaggle-daily-${{ github.event.schedule || inputs.target }}
-  cancel-in-progress: false
 jobs:
   start:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [pinterest, video]
+    if: ${{ github.event_name == 'schedule' || inputs.target == 'both' || inputs.target == matrix.target }}
+    concurrency:
+      group: kaggle-daily-${{ matrix.target }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       KAGGLE_API_TOKEN: ${{ secrets.KAGGEL_API_TOKEN }}
+      TARGET: ${{ matrix.target }}
     steps:
       - name: Install Kaggle CLI
         shell: bash
@@ -37,31 +43,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == "schedule" ]]; then
-            case "${{ github.event.schedule }}" in
-              '15 0 * * *') echo "target=pinterest" >> "$GITHUB_OUTPUT" ;;
-              '35 8 * * *') echo "target=video" >> "$GITHUB_OUTPUT" ;;
-              *) echo 'Unknown schedule'; exit 1 ;;
-            esac
-          else
-            echo "target=${{ inputs.target }}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Check current status and start one notebook
-        shell: bash
-        env:
-          TARGET: ${{ steps.select.outputs.target }}
-        run: |
-          set -euo pipefail
           if [[ "$TARGET" == "pinterest" ]]; then
-            kernel="ndarwin1414/pinterest-agent-video-model-kaggle-copy"
+            echo "kernel=ndarwin1414/pinterest-agent-video-model-kaggle-copy" >> "$GITHUB_OUTPUT"
           elif [[ "$TARGET" == "video" ]]; then
-            kernel="ndarwin1414/amazon-productvideo-renderer-test"
+            echo "kernel=ndarwin1414/amazon-productvideo-renderer-test" >> "$GITHUB_OUTPUT"
           else
             echo "Unknown target: $TARGET" >&2; exit 1
           fi
-          echo "Target=$TARGET kernel=$kernel"
-          status=$(kaggle kernels status "$kernel" 2>&1) || { echo "$status"; exit 1; }
+
+      - name: Check status, pull, and validate notebook identity
+        shell: bash
+        env:
+          KERNEL: ${{ steps.select.outputs.kernel }}
+        run: |
+          set -euo pipefail
+          status=$(kaggle kernels status "$KERNEL" 2>&1) || { echo "$status"; exit 1; }
           echo "$status"
           case "${status,,}" in
             *queued*|*running*)
@@ -75,20 +71,96 @@ jobs:
               ;;
           esac
           dir=$(mktemp -d)
-          trap 'rm -rf "$dir"' EXIT
-          kaggle kernels pull "$kernel" -p "$dir" -m
-          python3 - "$dir/kernel-metadata.json" "$kernel" <<'PY'
+          echo "$dir" >> "$GITHUB_ENV"
+          kaggle kernels pull "$KERNEL" -p "$dir" -m
+          python3 - "$dir/kernel-metadata.json" "$KERNEL" <<'PY'
           import json,sys
           metadata=json.load(open(sys.argv[1],encoding="utf-8"))
           if metadata.get("id") != sys.argv[2]:
               raise SystemExit("Kernel identity mismatch; refusing to push")
           PY
+
+      - name: Align video worker to the shared 06:00 start and wait for Pinterest output
+        if: matrix.target == 'video'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$dir" <<'PY'
+          import json, pathlib, sys
+          root=pathlib.Path(sys.argv[1])
+          files=list(root.glob("*.ipynb"))
+          if len(files)!=1:
+              raise SystemExit(f"Expected one notebook source, found {len(files)}")
+          p=files[0]
+          nb=json.loads(p.read_text(encoding="utf-8"))
+          cells=nb.get("cells",[])
+          idx=next((i for i,c in enumerate(cells) if "DAILY_START_HOUR = " in "".join(c.get("source",[]))),None)
+          if idx is None:
+              raise SystemExit("Video schedule cell not found; refusing to patch")
+          src="".join(cells[idx].get("source",[]))
+          if "DAILY_START_HOUR = 14" in src:
+              src=src.replace("DAILY_START_HOUR = 14","DAILY_START_HOUR = 6",1)
+          elif "DAILY_START_HOUR = 6" not in src:
+              raise SystemExit("Unexpected video start-hour setting")
+          src=src.replace(
+              "# Daily video run: up to 20 batches × 5 products (100/day), spaced 24 minutes, between 14:00 and 22:00 Nepal time.",
+              "# Daily video run: up to 20 batches × 5 products, shared 06:00 Nepal start; wait for Pinterest Pins as they arrive."
+          )
+          src=src.replace(
+              '"""Afternoon session: one batch at a time, up to 20×5 products, no shared-ledger races."""',
+              '"""Shared 06:00 session: process new Pinterest Pins as they arrive, one batch at a time."""'
+          )
+          src=src.replace('day_key = now.date().isoformat() + "-pm"','day_key = now.date().isoformat() + "-daily"')
+          old='''        # Pinterest's publishing window ends at 14:00. If its completed queue is empty,
+          # recheck once after five minutes, then finish rather than burning the remaining slots.
+          if selected == 0:
+              now = datetime.datetime.now(TZ)
+              if now < end:
+                  print("VIDEO_WORKER_EMPTY_QUEUE_RECHECK", batch_key, "wait_seconds", 300)
+                  time.sleep(min(300, max(0, (end - now).total_seconds())))
+                  if datetime.datetime.now(TZ) < end:
+                      selected = process_batch(index + 1, day_key)
+                      if selected is None:
+                          selected = int(((state.get("batch_runs") or {}).get(batch_key) or {}).get("selected_count") or 0)
+              if selected == 0:
+                  print("VIDEO_WORKER_NO_PENDING_PRODUCTS_AFTER_PINTEREST_WINDOW", day_key, "stopping_at_batch", index + 1)
+                  break'''
+          new='''        # Start alongside Pinterest. Keep polling its live Pin queue instead of exiting
+          # during the initial empty period; stop only at the video window end (22:00 NPT).
+          if selected == 0:
+              while selected == 0:
+                  now = datetime.datetime.now(TZ)
+                  if now >= end:
+                      break
+                  wait_seconds = min(300, max(0, (end - now).total_seconds()))
+                  print("VIDEO_WORKER_WAITING_FOR_PINTEREST_QUEUE", batch_key, "wait_seconds", int(wait_seconds))
+                  time.sleep(wait_seconds)
+                  if datetime.datetime.now(TZ) < end:
+                      selected = process_batch(index + 1, day_key)
+                      if selected is None:
+                          selected = int(((state.get("batch_runs") or {}).get(batch_key) or {}).get("selected_count") or 0)
+              if selected == 0:
+                  print("VIDEO_WORKER_WINDOW_ENDED_WITH_EMPTY_QUEUE", day_key, "batch", index + 1)
+                  break'''
+          if old in src:
+              src=src.replace(old,new,1)
+          elif "VIDEO_WORKER_WAITING_FOR_PINTEREST_QUEUE" not in src:
+              raise SystemExit("Expected empty-queue block not found; refusing to overwrite")
+          cells[idx]["source"]=src.splitlines(keepends=True)
+          p.write_text(json.dumps(nb,ensure_ascii=False,indent=1)+"\n",encoding="utf-8")
+          print("VIDEO_SHARED_START_PATCH_OK", "06:00 NPT", "waits for live Pinterest Pins", "ends 22:00 NPT")
+          PY
+
+      - name: Push and start notebook
+        shell: bash
+        env:
+          KERNEL: ${{ steps.select.outputs.kernel }}
+        run: |
+          set -euo pipefail
           kaggle kernels push -p "$dir"
-          # A production notebook may run for 8 hours. Wait only until Kaggle
-          # confirms it is running; do not keep the GitHub runner occupied.
           for attempt in $(seq 1 60); do
             sleep 20
-            status=$(kaggle kernels status "$kernel" 2>&1) || status="status_check_error"
+            status=$(kaggle kernels status "$KERNEL" 2>&1) || status="status_check_error"
             echo "poll=$attempt $status"
             lower="${status,,}"
             if [[ "$lower" == *running* || "$lower" == *complete* ]]; then
