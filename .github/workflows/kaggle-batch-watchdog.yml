@@ -17,8 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [pinterest, video]
-    if: ${{ github.event_name == 'schedule' || inputs.target == 'both' || inputs.target == matrix.target }}
+        target: ${{ fromJSON(github.event_name == 'schedule' && '["pinterest","video"]' || inputs.target == 'both' && '["pinterest","video"]' || inputs.target == 'video' && '["video"]' || '["pinterest"]') }}
     concurrency:
       group: kaggle-daily-${{ matrix.target }}
       cancel-in-progress: false
