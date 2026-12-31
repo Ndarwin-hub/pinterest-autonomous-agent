@@ -1,8 +1,5 @@
 name: Kaggle daily scheduler
 on:
-  push:
-    paths:
-      - '.github/workflows/kaggle-batch-watchdog.yml'
   schedule:
     - cron: '15 0 * * *' # Both notebooks start at 06:00 Nepal time
   workflow_dispatch:
@@ -20,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'push') && '["pinterest","video"]' || inputs.target == 'both' && '["pinterest","video"]' || inputs.target == 'video' && '["video"]' || '["pinterest"]') }}
+        target: ${{ fromJSON(github.event_name == 'schedule' && '["pinterest","video"]' || inputs.target == 'both' && '["pinterest","video"]' || inputs.target == 'video' && '["video"]' || '["pinterest"]') }}
     concurrency:
       group: kaggle-daily-${{ matrix.target }}
       cancel-in-progress: false
@@ -93,11 +90,11 @@ jobs:
           elif "DAILY_START_HOUR = 6" not in src:
               raise SystemExit("Unexpected video start-hour setting")
           src=src.replace(
-              "# Daily video run: up to 20 batches ÃÂ 5 products (100/day), spaced 24 minutes, between 14:00 and 22:00 Nepal time.",
-              "# Daily video run: up to 20 batches ÃÂ 5 products, shared 06:00 Nepal start; wait for Pinterest Pins as they arrive."
+              "# Daily video run: up to 20 batches × 5 products (100/day), spaced 24 minutes, between 14:00 and 22:00 Nepal time.",
+              "# Daily video run: up to 20 batches × 5 products, shared 06:00 Nepal start; wait for Pinterest Pins as they arrive."
           )
           src=src.replace(
-              '"""Afternoon session: one batch at a time, up to 20ÃÂ5 products, no shared-ledger races."""',
+              '"""Afternoon session: one batch at a time, up to 20×5 products, no shared-ledger races."""',
               '"""Shared 06:00 session: process new Pinterest Pins as they arrive, one batch at a time."""'
           )
           src=src.replace('day_key = now.date().isoformat() + "-pm"','day_key = now.date().isoformat() + "-daily"')
@@ -142,7 +139,7 @@ jobs:
           PY
 
       - name: Enable one-time full catch-up for today's Pinterest run
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target == 'pinterest' || inputs.target == 'both'))) && matrix.target == 'pinterest' && steps.prepare.outputs.skip != 'true'
+        if: github.event_name == 'workflow_dispatch' && (inputs.target == 'pinterest' || inputs.target == 'both') && matrix.target == 'pinterest' && steps.prepare.outputs.skip != 'true'
         shell: bash
         env:
           DIR: ${{ steps.prepare.outputs.dir }}
