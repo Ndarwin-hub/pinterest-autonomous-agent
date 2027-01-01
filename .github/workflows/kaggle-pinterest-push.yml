@@ -21,7 +21,7 @@ jobs:
         run: test -n "${KAGGLE_API_TOKEN:-}"
       - name: Install Kaggle CLI
         run: python3 -m pip install --upgrade kaggle nbformat
-      - name: Restore staged notebooks
+      - name: Restore staged notebooks without changing production policy
         shell: bash
         run: |
           set -euo pipefail
@@ -42,9 +42,12 @@ jobs:
           d=pathlib.Path(sys.argv[1]); source=pathlib.Path(sys.argv[2])
           n=nbformat.read(source,as_version=4)
           if source.stem == "pinterest":
-              for cell in n.cells:
-                  if cell.cell_type == "code":
-                      cell.source = cell.source.replace("if PINS_PER_PRODUCT != 2:", "if PINS_PER_PRODUCT != 4:").replace("expected exactly 2 Pins per product", "expected exactly 4 Pins per product")
+              sources=[c.source for c in n.cells if c.cell_type == "code"]
+              joined="\n".join(sources)
+              if "PINS_PER_PRODUCT" not in joined:
+                  raise RuntimeError("Pinterest policy config missing; refusing restore")
+              if "PINS_PER_PRODUCT != 2" not in joined or "expected 2" not in joined:
+                  raise RuntimeError("Backup does not enforce exactly 2 Pins per product; refusing restore")
           nbformat.validate(n)
           files=list(d.glob('*.ipynb'))
           if len(files)!=1: raise RuntimeError('Expected one pulled notebook')
