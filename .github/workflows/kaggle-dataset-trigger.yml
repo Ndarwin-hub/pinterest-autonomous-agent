@@ -1,0 +1,54 @@
+name: Kaggle 06:00 NPT dataset trigger
+on:
+  schedule:
+    - cron: '15 0 * * *' # 06:00 Asia/Kathmandu
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  update-trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGEL_API_TOKEN }}
+      DATASET_ID: ndarwin1414/desiredplus-automation-trigger
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Kaggle CLI
+        run: python -m pip install --quiet --upgrade kaggle
+      - name: Create or update private trigger dataset
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${KAGGLE_API_TOKEN:-}" || { echo 'Missing KAGGEL_API_TOKEN' >&2; exit 1; }
+          mkdir -p /tmp/desiredplus-trigger
+          cat > /tmp/desiredplus-trigger/dataset-metadata.json <<'JSON'
+          {
+            "id": "ndarwin1414/desiredplus-automation-trigger",
+            "title": "Desired Plus Automation Trigger",
+            "subtitle": "Daily update trigger for Kaggle publishing workers",
+            "description": "Private data-update trigger for the Desired Plus Pinterest and video Kaggle notebooks. Contains no credentials or customer data.",
+            "licenses": [{"name": "CC0-1.0"}]
+          }
+          JSON
+          python - <<'PY'
+          import json, os, datetime
+          payload = {
+              "run_id": os.environ.get("GITHUB_RUN_ID", "manual"),
+              "run_number": os.environ.get("GITHUB_RUN_NUMBER", "manual"),
+              "run_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "workflow": "kaggle-dataset-trigger"
+          }
+          with open('/tmp/desiredplus-trigger/trigger.json', 'w', encoding='utf-8') as f:
+              json.dump(payload, f, separators=(',', ':'))
+          PY
+          if kaggle datasets status "$DATASET_ID" >/dev/null 2>&1; then
+            kaggle datasets version -p /tmp/desiredplus-trigger -m "Daily trigger $(date -u +'%Y-%m-%dT%H:%M:%SZ')" -r zip
+          else
+            kaggle datasets create -p /tmp/desiredplus-trigger -r zip
+          fi
+          kaggle datasets status "$DATASET_ID"
+          echo "Updated private Kaggle trigger dataset: $DATASET_ID"
