@@ -1,8 +1,5 @@
 name: Restore Kaggle notebooks from staged backup
 on:
-  push:
-    paths:
-      - '.github/workflows/kaggle-pinterest-push.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +18,7 @@ jobs:
         run: test -n "${KAGGLE_API_TOKEN:-}"
       - name: Install Kaggle CLI
         run: python3 -m pip install --upgrade kaggle nbformat
-      - name: Restore staged notebooks without changing production policy
+      - name: Restore staged notebooks only after explicit manual approval
         shell: bash
         run: |
           set -euo pipefail
@@ -42,8 +39,7 @@ jobs:
           d=pathlib.Path(sys.argv[1]); source=pathlib.Path(sys.argv[2])
           n=nbformat.read(source,as_version=4)
           if source.stem == "pinterest":
-              sources=[c.source for c in n.cells if c.cell_type == "code"]
-              joined="\n".join(sources)
+              joined="\n".join(c.source for c in n.cells if c.cell_type == "code")
               if "PINS_PER_PRODUCT" not in joined:
                   raise RuntimeError("Pinterest policy config missing; refusing restore")
               if "PINS_PER_PRODUCT != 2" not in joined or "expected 2" not in joined:
