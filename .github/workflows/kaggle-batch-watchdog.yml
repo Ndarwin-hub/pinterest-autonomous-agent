@@ -1,7 +1,6 @@
-name: Kaggle daily scheduler
+name: Kaggle manual recovery (no daily push)
 on:
-  schedule:
-    - cron: '15 0 * * *' # Both notebooks start at 06:00 Nepal time
+  # Manual recovery only. Daily execution uses a dataset-update trigger so Kaggle Secrets are preserved.
   workflow_dispatch:
     inputs:
       target:
