@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "disclosure": "As an Amazon Associate I earn from qualifying purchases.",
+  "accounts": [
+    {
+      "username": "ndarwinyy",
+      "niche": "Premium Technology",
+      "display_name": "Apex Technology Lab",
+      "bio": "Curated premium computers, AI workstations, next-generation laptops and professional technology for work and creation. As an Amazon Associate I earn from qualifying purchases."
+    },
+    {
+      "username": "ahealeralchemist",
+      "niche": "Generators & Home Energy Independence",
+      "display_name": "Home Power Independence",
+      "bio": "Practical research and premium picks for standby generators, inverter generators, solar power stations and home battery backup. As an Amazon Associate I earn from qualifying purchases."
+    },
+    {
+      "username": "phonemessage01",
+      "niche": "Luxury Beauty",
+      "display_name": "The Luxury Beauty Edit",
+      "bio": "Curated luxury skincare, premium beauty devices, high-end personal care and beauty technology. As an Amazon Associate I earn from qualifying purchases."
+    },
+    {
+      "username": "tankabdrniroula",
+      "niche": "Premium Home Entertainment, Gym & Recovery",
+      "display_name": "Premium Home Entertainment & Fitness",
+      "bio": "Premium home theater, OLED displays, sound systems, home gym equipment and recovery technology for elevated everyday living. As an Amazon Associate I earn from qualifying purchases."
+    },
+    {
+      "username": "xnext224",
+      "niche": "Luxury Furniture & Interior Design",
+      "display_name": "The Interior Atelier",
+      "bio": "Luxury furniture, designer sofas, premium mattresses, statement lighting and refined interior design inspiration. As an Amazon Associate I earn from qualifying purchases."
+    },
+    {
+      "username": "creatorsearchinsightofficial",
+      "niche": "Premium Kitchen & Outdoor Living",
+      "display_name": "Kitchen & Outdoor Living Edit",
+      "bio": "Premium kitchen appliances, espresso machines, cookware, outdoor kitchens, grills and elevated outdoor living. As an Amazon Associate I earn from qualifying purchases."
+    },
+    {
+      "username": "sorasongyy",
+      "niche": "Luxury Health & Comfort",
+      "display_name": "Luxury Health & Comfort",
+      "bio": "Premium massage chairs, foot and leg massagers, heated comfort, ergonomic products and home wellness appliances. As an Amazon Associate I earn from qualifying purchases."
+    }
+  ],
+  "note": "These are recommended profile display names and bios only. The connected Pinterest actions do not expose profile-edit operations, so actual account profile fields have not been changed."
+}
