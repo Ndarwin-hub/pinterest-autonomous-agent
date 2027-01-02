@@ -513,7 +513,7 @@ async def init_worker_modules(board_id):
         )
         for price_node in price_nodes:
             price_text = price_node.get_text(" ", strip=True)
-            price_match = re.search(r"\\$?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)", price_text)
+            price_match = re.search(r"\$?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", price_text)
             if price_match:
                 try:
                     page_price = float(price_match.group(1).replace(",", ""))
