@@ -2,7 +2,7 @@
   "schema_version": 1,
   "system": "Pinterest Premium Multi-Account Engine",
   "source_branch": "multi-account-premium-engine",
-  "source_commit": "9872a9349d91a5122e19f595a5a7cc0f832e715a",
+  "source_commit": "d7983329ab8505edc6c3badc82dc87b1123f0923",
   "data_branch": "pinterest-multi-account-data",
   "data_backend": "GitHub JSON files",
   "authentication_modes": [
@@ -15,6 +15,22 @@
   "daily_total_pins": 70,
   "affiliate_tag": "desiredplus-20",
   "production_enabled": false,
+  "initial_mode": "read_only_preflight",
+  "amazon_discovery": {
+    "just_one_api_status": "HTTP 402 INSUFFICIENT BALANCE",
+    "just_one_api_enabled_by_default": false,
+    "free_fallbacks": [
+      "Amazon US search page",
+      "Amazon Creators API when credentials exist"
+    ],
+    "require_verified_positive_price": true
+  },
+  "duplicate_protection": {
+    "global_asin_ledger": true,
+    "per_account_ledgers": true,
+    "pair_similarity_reject_at_or_above": 0.9,
+    "historical_similarity_reject_at_or_above": 0.985
+  },
   "accounts": [
     {
       "username": "ndarwinyy",
