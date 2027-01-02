@@ -552,10 +552,10 @@ async def init_worker_modules(board_id):
             # Amazon mobile pages embed the exact ASIN's gallery in the
             # ib-low-res-alt-images a-state block. Upgrade 350px variants to
             # the same CDN image at 1500px; never synthesize another ASIN.
-            u = re.sub(r"\\._AC_UF\\d+,\\d+_QL\\d+_", "._SL1500_", u)
-            u = re.sub(r"\\._AC_U[YS]\\d+_", "._SL1500_", u)
-            u = re.sub(r"\\._AC_SL\\d+_", "._SL1500_", u)
-            u = re.sub(r"\\._AC_UL\\d+_", "._SL1500_", u)
+            u = re.sub(r"\._AC_UF\d+,\d+_QL\d+_", "._SL1500_", u)
+            u = re.sub(r"\._AC_U[YS]\d+_", "._SL1500_", u)
+            u = re.sub(r"\._AC_SL\d+_", "._SL1500_", u)
+            u = re.sub(r"\._AC_UL\d+_", "._SL1500_", u)
             if u not in seen:
                 seen.add(u); urls.append(u)
         def collect_gallery_urls(value):
