@@ -23,7 +23,7 @@ This is an isolated second Pinterest system for seven new accounts. The existing
 - 35 products and 70 Pins per full day across seven accounts.
 - Each pair is sourced from the exact Amazon.com product page for the selected ASIN.
 - Product destination is canonicalized with the `desiredplus-20` tracking tag.
-- Both Pins must pass the existing post-publish destination/image verification and return distinct Pin IDs.
+- Both Pins must pass the existing post-publish destination/image verification and return distinct Pin IDs. Every Pin description includes the Amazon Associates disclosure: `As an Amazon Associate I earn from qualifying purchases.`
 - No automatic retry after an ambiguous Pin-create request. The ASIN stays reserved for reconciliation.
 
 ## Duplicate protection
@@ -36,7 +36,7 @@ This is an isolated second Pinterest system for seven new accounts. The existing
 6. Pair-level perceptual fingerprint similarity of 0.90 or higher is rejected; near-identical historical account images at 0.985 or higher are rejected.
 7. Existing AI visual-review, image-byte validation, exact-ASIN image identity and post-publish Pin verification remain active.
 
-The similarity thresholds are automated computer-vision proxies for human-visible similarity; they are not a literal human review. The pipeline is intentionally conservative and may produce fewer than five products on a day if it cannot find five products with two sufficiently distinct valid images.
+The similarity thresholds are automated computer-vision proxies for human-visible similarity; they are not a literal human review. Pin descriptions carry the Amazon Associates disclosure. The profile-level business names, bios and avatars are not updated by the Pinterest connector; recommended text is stored separately for manual profile setup. The pipeline is intentionally conservative and may produce fewer than five products on a day if it cannot find five products with two sufficiently distinct valid images.
 
 ## Persistence
 
