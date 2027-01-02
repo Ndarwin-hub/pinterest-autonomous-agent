@@ -2,7 +2,7 @@
   "schema_version": 1,
   "system": "Pinterest Premium Multi-Account Engine",
   "source_branch": "multi-account-premium-engine",
-  "source_commit": "feab98b3388d049b80eed653593549967315e944",
+  "source_commit": "d07ddb977a00e7c83e77ad03aacfd82a36c08d62",
   "data_branch": "pinterest-multi-account-data",
   "data_backend": "GitHub JSON files",
   "daily_products_per_account": 5,
@@ -69,5 +69,14 @@
       "niche": "Luxury Health & Comfort"
     }
   ],
-  "notes": "Initial state only. Global ASIN ledger must be seeded read-only from Desired Plus+ before any live publishing. Profile business names, bios and avatars remain unchanged because no profile-edit action is exposed by the connected Pinterest integration."
+  "profile_branding_file": "multi-account-data/profile_branding_v1.json",
+  "pin_description_disclosure": "As an Amazon Associate I earn from qualifying purchases.",
+  "desired_plus_seed": {
+    "source": "read-only Google Drive snapshot plus live Pinterest profile reconciliation",
+    "seed_complete": false,
+    "live_pin_count": 7475,
+    "live_board_count": 17,
+    "existing_snapshot_unique_asins": 2008
+  },
+  "notes": "Initial state only. The live Desired Plus+ ASIN history must be scanned and verified before any live publishing. Profile business names, bios and avatars remain unchanged until manually applied; profile-edit action is not exposed by the connected Pinterest integration."
 }
