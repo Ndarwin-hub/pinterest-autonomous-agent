@@ -1,7 +1,5 @@
-name: Kaggle 06:00 NPT dataset trigger
+name: Kaggle Pinterest manual fallback
 on:
-  schedule:
-    - cron: '15 0 * * *' # 06:00 Asia/Kathmandu
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,8 +27,8 @@ jobs:
           {
             "id": "ndarwin1414/desiredplus-automation-trigger",
             "title": "Desired Plus Automation Trigger",
-            "subtitle": "Daily update trigger for Kaggle publishing workers",
-            "description": "Private data-update trigger for the Desired Plus Pinterest and video Kaggle notebooks. Contains no credentials or customer data.",
+            "subtitle": "Manual fallback trigger for Kaggle publishing workers",
+            "description": "Private manual fallback trigger for the Desired Plus Pinterest Kaggle notebook. Contains no credentials or customer data.",
             "licenses": [{"name": "CC0-1.0"}]
           }
           JSON
@@ -40,13 +38,13 @@ jobs:
               "run_id": os.environ.get("GITHUB_RUN_ID", "manual"),
               "run_number": os.environ.get("GITHUB_RUN_NUMBER", "manual"),
               "run_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-              "workflow": "kaggle-dataset-trigger"
+              "workflow": "kaggle-dataset-trigger-manual-fallback"
           }
           with open('/tmp/desiredplus-trigger/trigger.json', 'w', encoding='utf-8') as f:
               json.dump(payload, f, separators=(',', ':'))
           PY
           if kaggle datasets status "$DATASET_ID" >/dev/null 2>&1; then
-            kaggle datasets version -p /tmp/desiredplus-trigger -m "Daily trigger $(date -u +'%Y-%m-%dT%H:%M:%SZ')" -r zip
+            kaggle datasets version -p /tmp/desiredplus-trigger -m "Manual fallback $(date -u +'%Y-%m-%dT%H:%M:%SZ')" -r zip
           else
             kaggle datasets create -p /tmp/desiredplus-trigger -r zip
           fi
