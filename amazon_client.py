@@ -30,7 +30,7 @@ class AmazonCreatorsClient:
         if not token: raise RuntimeError("Amazon OAuth response missing access_token")
         self._token=token; self._expires=time.time()+int(data.get("expires_in") or 3600); return token
     async def _post(self,path:str,body:Dict[str,Any])->Dict[str,Any]:
-        assert_us_marketplace()
+        assert_supported_marketplace()
         async with httpx.AsyncClient() as client:
             token=await self._ensure_token(client)
             r=await client.post(f"{CREATORS_API_HOST.rstrip('/')}{path}",headers={"Authorization":f"Bearer {token}","Content-Type":"application/json","x-marketplace":self.cfg["marketplace"]},json=body,timeout=45)
