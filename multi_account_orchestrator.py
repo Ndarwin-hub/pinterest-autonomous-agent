@@ -54,20 +54,26 @@ ACCOUNTS = [
   "terms":["massage chair","foot massager","leg massager","back massager","neck massager","heated recliner","adjustable bed","ergonomic","comfort","foot spa","massage","wellness appliance","air purifier","humidifier"]}
 ]
 
-def secret(*names):
+def raw_secret(*names):
     client = UserSecretsClient()
     for name in names:
         try:
-            value = client.get_secret(name)
-            value = str(value or "").strip()
-            if value.startswith(("ck_", "ak_")):
+            value = str(client.get_secret(name) or "").strip()
+            if value:
                 return value
         except Exception:
             pass
     return ""
 
+def secret(*names):
+    for name in names:
+        value = raw_secret(name)
+        if value.startswith(("ck_", "ak_")):
+            return value
+    return ""
+
 # Prefer the For You consumer key when both key types exist. A Platform key is
-# accepted through its separate x-api-key transport and is still account-scoped.
+# accepted through its separate x-api-key transport and remains account-scoped.
 api_key = secret("COMPOSIO_FOR_YOU_API_KEY","COMPOSIO_CONSUMER_API_KEY",
                  "composio_for_you_api_key","composio_consumer_api_key",
                  "COMPOSIO_CONNECT_API_KEY","composio_connect_api_key",
@@ -76,6 +82,10 @@ api_key = secret("COMPOSIO_FOR_YOU_API_KEY","COMPOSIO_CONSUMER_API_KEY",
 if not api_key.startswith(("ck_", "ak_")):
     raise RuntimeError("COMPOSIO_CREDENTIAL_REQUIRED: attach the Composio For You consumer key (ck_) or project API key (ak_) in Kaggle Secrets.")
 print("COMPOSIO_AUTH_MODE", "For You Connect" if api_key.startswith("ck_") else "Platform API")
+
+amazon_client_id = raw_secret("AMAZON_CLIENT_ID","amazon_client_id")
+amazon_client_secret = raw_secret("AMAZON_CLIENT_SECRET","amazon_client_secret")
+amazon_partner_tag = raw_secret("AMAZON_PARTNER_TAG","amazon_partner_tag") or AFFILIATE_TAG
 drive_account = secret("COMPOSIO_GOOGLEDRIVE_ACCOUNT_ID") or "googledrive_keck-oer"
 just_one_api = secret("COMPOSIO_JUST_ONE_API_ACCOUNT_ID") or "just_one_api_ootype-offset"
 github_account = secret("COMPOSIO_GITHUB_ACCOUNT_ID") or "github_most-groose"
@@ -97,6 +107,10 @@ for index, cfg in enumerate(ACCOUNTS, 1):
         "COMPOSIO_GOOGLEDRIVE_ACCOUNT_ID":drive_account,
         "COMPOSIO_JUST_ONE_API_ACCOUNT_ID":just_one_api,
         "COMPOSIO_GITHUB_ACCOUNT_ID":github_account,
+        "AMAZON_CLIENT_ID":amazon_client_id,
+        "AMAZON_CLIENT_SECRET":amazon_client_secret,
+        "AMAZON_PARTNER_TAG":amazon_partner_tag,
+        "AMAZON_MARKETPLACE":"www.amazon.com",
         "PIN_A_GITHUB_OWNER":github_owner,
         "PIN_A_GITHUB_REPO":github_repo,
         "PIN_A_GITHUB_BRANCH":github_branch,
