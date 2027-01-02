@@ -59,16 +59,23 @@ def secret(*names):
     for name in names:
         try:
             value = client.get_secret(name)
-            if value and str(value).strip():
-                return str(value).strip()
+            value = str(value or "").strip()
+            if value.startswith(("ck_", "ak_")):
+                return value
         except Exception:
             pass
     return ""
 
-api_key = secret("COMPOSIO_API_KEY","composio_api_key","COMPOSIO_API_KEY_1","COMPOSIO_KEY",
-                 "composio_kaggel_api_key","COMPOSIO_KAGGLE_API_KEY")
-if not api_key.startswith("ck_"):
-    raise RuntimeError("COMPOSIO_CONSUMER_KEY_REQUIRED: attach the existing Composio For You consumer key in Kaggle Secrets.")
+# Prefer the For You consumer key when both key types exist. A Platform key is
+# accepted through its separate x-api-key transport and is still account-scoped.
+api_key = secret("COMPOSIO_FOR_YOU_API_KEY","COMPOSIO_CONSUMER_API_KEY",
+                 "composio_for_you_api_key","composio_consumer_api_key",
+                 "COMPOSIO_CONNECT_API_KEY","composio_connect_api_key",
+                 "composio_kaggel_api_key","COMPOSIO_KAGGLE_API_KEY",
+                 "COMPOSIO_API_KEY","composio_api_key","COMPOSIO_API_KEY_1","COMPOSIO_KEY")
+if not api_key.startswith(("ck_", "ak_")):
+    raise RuntimeError("COMPOSIO_CREDENTIAL_REQUIRED: attach the Composio For You consumer key (ck_) or project API key (ak_) in Kaggle Secrets.")
+print("COMPOSIO_AUTH_MODE", "For You Connect" if api_key.startswith("ck_") else "Platform API")
 drive_account = secret("COMPOSIO_GOOGLEDRIVE_ACCOUNT_ID") or "googledrive_keck-oer"
 just_one_api = secret("COMPOSIO_JUST_ONE_API_ACCOUNT_ID") or "just_one_api_ootype-offset"
 github_account = secret("COMPOSIO_GITHUB_ACCOUNT_ID") or "github_most-groose"
