@@ -57,7 +57,7 @@ def _candidate(raw:Dict[str,Any],category:str)->Optional[Dict[str,Any]]:
  bought=_bought(raw.get("bought_last_month")); rating=float(raw.get("rating") or 0); reviews=int(raw.get("reviews") or 0)
  deal=50000 if "deal" in bt else 0
  return {"asin":asin,"affiliate_url":link,"product_url":link,"title":title,"category":category,"price":price,
- "rating":rating,"reviews":reviews,"bought_last_month":raw.get("bought_last_month"),
+ "rating":rating,"reviews":reviews,"condition":raw.get("condition") or "UNKNOWN","bought_last_month":raw.get("bought_last_month"),
  "score":bought*1000+reviews+rating*100+deal-int(raw.get("position") or 999),
  "source":raw.get("source") or "amazon_discovery","raw":raw}
 def _parse_price(text:str)->Optional[float]:
@@ -69,10 +69,13 @@ def _parse_amazon_html(body:str,page:int)->List[Dict[str,Any]]:
  for card in soup.select('div[data-component-type="s-search-result"][data-asin]'):
   asin=(card.get("data-asin") or "").strip().upper()
   if not re.fullmatch(r"[A-Z0-9]{10}",asin): continue
-  title_el=card.select_one("h2 a span") or card.select_one("h2 span")
-  title=html.unescape(title_el.get_text(" ",strip=True)) if title_el else ""
+  title_nodes=card.select(".a-size-base-plus, .a-size-medium, h2 span")
+  title_texts=[html.unescape(n.get_text(" ",strip=True)) for n in title_nodes]
+  title=max((x for x in title_texts if len(x)>=20),key=len,default="")
   link_el=card.select_one('h2 a[href]') or card.select_one('a[href*="/dp/"]'); href=link_el.get("href") if link_el else ""
   price_el=card.select_one(".a-price .a-offscreen"); price=_parse_price(price_el.get_text(" ",strip=True) if price_el else "")
+  card_text=card.get_text(" ",strip=True)[:500].lower()
+  condition="REFURBISHED" if re.search(r"\\b(?:amazon renewed|renewed|refurbished)\\b",card_text) else ("USED" if re.search(r"\\b(?:pre-owned|used|open box)\\b",card_text) else "UNKNOWN")
   rating_el=card.select_one(".a-icon-alt"); rating_text=rating_el.get_text(" ",strip=True) if rating_el else ""
   try: rating=float(re.search(r"([0-5](?:\.[0-9])?)",rating_text).group(1))
   except Exception: rating=0
@@ -82,7 +85,7 @@ def _parse_amazon_html(body:str,page:int)->List[Dict[str,Any]]:
   if not href or price is None or not title: continue
   position+=1
   out.append({"asin":asin,"link":("https://www.amazon.com"+href if href.startswith("/") else href),"title":title,
-    "extracted_price":price,"rating":rating,"reviews":reviews,"bought_last_month":"","badges":[],"position":position,
+    "extracted_price":price,"rating":rating,"reviews":reviews,"condition":condition,"bought_last_month":"","badges":[],"position":position,
     "_amazon_domain":"amazon.com","source":"amazon_html"})
  return out
 async def _independent_web_search(query:str,page:int=1)->List[Dict[str,Any]]:
