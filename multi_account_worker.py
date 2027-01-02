@@ -720,6 +720,10 @@ async def main():
                 if asin: excluded.add(asin)
                 continue
             low = title.lower()
+            condition = str(found.get("condition") or "").upper()
+            non_new_terms = ("renewed","refurbished","pre-owned","used","open box")
+            if condition in {"REFURBISHED","USED","OPEN_BOX"} or any(term in low for term in non_new_terms):
+                excluded.add(asin); rejected.append({"asin":asin,"reason":"non_new_or_refurbished_condition","condition":condition,"title":title[:160]}); continue
             if not any(term in low for term in ALLOWED_TERMS):
                 excluded.add(asin); rejected.append({"asin":asin,"reason":"niche_term_mismatch","title":title[:160]}); continue
             price = found.get("price")
@@ -805,7 +809,8 @@ async def main():
             if similarity(fps[0],fps[1]) >= 0.90:
                 raise RuntimeError("PUBLISHED_IMAGE_PAIR_NOT_VISUALLY_DISTINCT")
             record = {"asin":asin,"title":candidate["title"],"url":url,"price":verified_price,
-                      "price_source":candidate.get("price_source") or candidate.get("source"),"day":day,"pin_ids":pin_ids,
+                      "price_source":candidate.get("price_source") or candidate.get("source"),
+                      "condition":candidate.get("condition") or "UNKNOWN","day":day,"pin_ids":pin_ids,
                       "pin_urls":[x.get("pin_url") for x in valid],"board_id":board_id,
                       "images":[{"provider":x.get("image_provider"),"image_id":x.get("image_id")} for x in valid],
                       "status":"published","verified_at":datetime.now(timezone.utc).isoformat()}
