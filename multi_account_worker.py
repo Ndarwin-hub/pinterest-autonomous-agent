@@ -23,6 +23,7 @@ os.environ["QUOTA_DB_PATH"] = str(STATE_DIR / "quota_ledger.db")
 os.environ["AMAZON_SCHEDULER_MODE"] = "external"
 os.environ["AMAZON_SCHEDULER_ENABLED"] = "false"
 os.environ["AMAZON_DISCOVERY_DISABLED"] = "0"
+os.environ["PIN_A_DISABLE_CATEGORY_CHECK"] = "1"
 os.environ.setdefault("PIN_A_DISABLE_COMPOSIO_AMAZON", "1")
 os.environ["RAILWAY_VIDEO_RENDERING_ENABLED"] = "false"
 os.environ["PIN_A_WEB_URL"] = ""
