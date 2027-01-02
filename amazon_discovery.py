@@ -100,6 +100,7 @@ async def discover_for_board(board_name:str,*,exclude_asins:Optional[Set[str]]=N
     excluded={x.upper() for x in (exclude_asins or set())}|registry.all_published_asins()
     queries=BOARD_SEARCH_PROFILES.get(board_name,[f"new {board_name}",board_name])
     from board_org import detect_product_category
+    category_check_disabled=os.getenv("PIN_A_DISABLE_CATEGORY_CHECK","0").lower() in {"1","true","yes"}
     all_candidates=[]
     # Search the highest-priority query tier first and stop as soon as a usable
     # candidate exists. This preserves new/current-first selection while avoiding
@@ -114,7 +115,7 @@ async def discover_for_board(board_name:str,*,exclude_asins:Optional[Set[str]]=N
                     if not c or c["asin"] in excluded:
                         continue
                     detected=detect_product_category({"name":c.get("title",""),"title":c.get("title","")})
-                    if (board_name=="Everything Else" and detected!="general") or (board_name!="Everything Else" and detected!=key):
+                    if not category_check_disabled and ((board_name=="Everything Else" and detected!="general") or (board_name!="Everything Else" and detected!=key)):
                         continue
                     c["target_board_name"]=board_name
                     c["_discovery_query"]=q
@@ -132,7 +133,7 @@ async def discover_for_board(board_name:str,*,exclude_asins:Optional[Set[str]]=N
     api_candidate=await _discover_api(api_category,exclude_asins)
     if api_candidate:
         detected=detect_product_category({"name":api_candidate.get("title",""),"title":api_candidate.get("title","")})
-        if (board_name=="Everything Else" and detected=="general") or (board_name!="Everything Else" and detected==key):
+        if category_check_disabled or ((board_name=="Everything Else" and detected=="general") or (board_name!="Everything Else" and detected==key)):
             api_candidate["target_board_name"]=board_name
             return api_candidate
     # Last-resort mapped category discovery preserves the board mapping while
