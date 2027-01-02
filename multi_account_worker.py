@@ -29,6 +29,7 @@ os.environ["PIN_A_WORKER_SECRET"] = ""
 os.environ["LOG_LEVEL"] = "INFO"
 
 API_KEY = os.environ.get("COMPOSIO_API_KEY", "").strip()
+API_MODE = "connect" if API_KEY.startswith("ck_") else ("platform" if API_KEY.startswith("ak_") else "invalid")
 PIN_ACCOUNT = os.environ.get("COMPOSIO_PINTEREST_ACCOUNT_ID", "").strip()
 DRIVE_ACCOUNT = os.environ.get("COMPOSIO_GOOGLEDRIVE_ACCOUNT_ID", "googledrive_keck-oer").strip()
 JUST_ONE_API_ACCOUNT = os.environ.get("COMPOSIO_JUST_ONE_API_ACCOUNT_ID", "").strip()
@@ -50,8 +51,8 @@ PINS_PER_PRODUCT = 2
 AFFILIATE_TAG = "desiredplus-20"
 DESIRED_PLUS_ACCOUNT = "pinterest_naker-shoya"
 DESIRED_PLUS_STATE_FILE_ID = os.environ.get("DESIRED_PLUS_STATE_FILE_ID", "11I1b6ZAdGKMgcBnWlgN3dj0dhE15y79o")
-if not API_KEY.startswith("ck_"):
-    raise RuntimeError("COMPOSIO_CONSUMER_KEY_REQUIRED: expected the connected Composio For You consumer key.")
+if API_MODE == "invalid":
+    raise RuntimeError("COMPOSIO_KEY_TYPE_UNSUPPORTED: expected a Composio For You consumer key (ck_) or Platform project key (ak_).")
 if not PIN_ACCOUNT or PIN_ACCOUNT == DESIRED_PLUS_ACCOUNT:
     raise RuntimeError("ACCOUNT_SELECTION_BLOCKED: explicit new-account connection ID required; Desired Plus+ is excluded.")
 
@@ -115,6 +116,12 @@ def _find_session(obj):
 
 async def initialize():
     global TOOL_NAMES, _SEARCH_DONE
+    if API_MODE == "platform":
+        # Platform API mode is deliberately account-scoped on every request.
+        # The exact connected_account_id is supplied for each toolkit in execute().
+        _SEARCH_DONE = True
+        log.info("COMPOSIO_PLATFORM_API_READY account=%s", EXPECTED_USERNAME)
+        return
     init = await rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
                                      "clientInfo": {"name": "pinterest-premium-multi-account", "version": "1.0"}})
     await rpc("notifications/initialized", {}, notification=True)
@@ -167,32 +174,59 @@ async def execute(slug, arguments=None, account_override=None, retries=1):
         page = max(1, int(args.get("page") or 1))
         slug = "JUST_ONE_API_AMAZON_SEARCH_PRODUCTS"
         args = {"keyword": q, "country": "US", "page": page, "sort_by": "RELEVANCE", "product_condition": "NEW"}
-    if slug not in TOOL_NAMES and slug not in ("JUST_ONE_API_AMAZON_SEARCH_PRODUCTS",):
-        raise RuntimeError("COMPOSIO_TOOL_NOT_DISCOVERED: " + slug)
-    item = {"tool_slug": slug, "arguments": args}
+
+    account_id = None
     if slug.startswith("PINTEREST_"):
-        item["account"] = account_override or PIN_ACCOUNT
+        account_id = account_override or PIN_ACCOUNT
     elif slug.startswith("GOOGLEDRIVE_"):
-        item["account"] = DRIVE_ACCOUNT
+        account_id = DRIVE_ACCOUNT
     elif slug.startswith("GITHUB_"):
-        if not GITHUB_ACCOUNT:
+        account_id = GITHUB_ACCOUNT
+        if not account_id:
             raise RuntimeError("GITHUB_ACCOUNT_SELECTION_REQUIRED")
-        item["account"] = GITHUB_ACCOUNT
     elif slug.startswith("JUST_ONE_API_"):
-        item["account"] = JUST_ONE_API_ACCOUNT
-    call_args = {
-        "session_id": os.environ["PIN_A_COMPOSIO_SESSION_ID"],
-        "thought": "Execute a scoped, explicitly account-selected Pinterest or Google Drive operation for the multi-account Pinterest publishing workflow.",
-        "sync_response_to_workbench": False,
-        "memory": {},
-        "current_step": "MULTI_ACCOUNT_PINTEREST_WORKER",
-        "current_step_metric": slug,
-        "tools": [item]
-    }
+        account_id = JUST_ONE_API_ACCOUNT
+        if not account_id:
+            raise RuntimeError("JUST_ONE_API_NOT_CONNECTED")
+
     attempts = 1 if slug == "PINTEREST_CREATE_PIN" else max(1, int(retries) + 1)
     last = None
     for n in range(attempts):
         try:
+            if API_MODE == "platform":
+                payload = {"arguments": args, "version": "latest", "dangerously_skip_version_check": True}
+                if account_id:
+                    payload["connected_account_id"] = account_id
+                response = await _HTTP.post(
+                    "https://backend.composio.dev/api/v3.1/tools/execute/" + slug,
+                    headers={"x-api-key": API_KEY, "Content-Type": "application/json"},
+                    json=payload
+                )
+                try:
+                    raw = response.json()
+                except Exception:
+                    raw = {"message": response.text}
+                if response.status_code >= 400:
+                    detail = raw.get("error") or raw.get("message") or response.text
+                    raise RuntimeError(f"{slug} HTTP {response.status_code}: {str(detail)[:500]}")
+                if isinstance(raw, dict) and raw.get("successful") is False:
+                    raise RuntimeError(f"{slug} unsuccessful: {str(raw.get('error') or raw.get('message') or raw)[:500]}")
+                return _unwrap_tool_data(raw.get("data") if isinstance(raw, dict) and "data" in raw else raw)
+
+            if slug not in TOOL_NAMES and slug not in ("JUST_ONE_API_AMAZON_SEARCH_PRODUCTS",):
+                raise RuntimeError("COMPOSIO_TOOL_NOT_DISCOVERED: " + slug)
+            item = {"tool_slug": slug, "arguments": args}
+            if account_id:
+                item["account"] = account_id
+            call_args = {
+                "session_id": os.environ["PIN_A_COMPOSIO_SESSION_ID"],
+                "thought": "Execute a scoped operation with an explicitly selected connected account for the premium multi-account Pinterest workflow.",
+                "sync_response_to_workbench": False,
+                "memory": {},
+                "current_step": "MULTI_ACCOUNT_PINTEREST_WORKER",
+                "current_step_metric": slug,
+                "tools": [item]
+            }
             raw = await rpc("tools/call", {"name": TOOL_NAMES["COMPOSIO_MULTI_EXECUTE_TOOL"], "arguments": call_args})
             if isinstance(raw, dict) and raw.get("isError"):
                 raise RuntimeError(str(raw.get("content") or raw)[:600])
@@ -211,13 +245,13 @@ async def execute(slug, arguments=None, account_override=None, retries=1):
             if not results:
                 raise RuntimeError("COMPOSIO_MULTI_EXECUTE_EMPTY_RESULT")
             first = results[0]
-            response = first.get("response") or {}
-            if response.get("successful") is False:
-                raise RuntimeError(str(response.get("error") or response.get("message") or "tool failed")[:600])
-            data = response.get("data")
+            response_data = first.get("response") or {}
+            if response_data.get("successful") is False:
+                raise RuntimeError(str(response_data.get("error") or response_data.get("message") or "tool failed")[:600])
+            data = response_data.get("data")
             if data is None:
-                data = response.get("data_preview")
-            return _unwrap_tool_data(data if data is not None else response)
+                data = response_data.get("data_preview")
+            return _unwrap_tool_data(data if data is not None else response_data)
         except Exception as exc:
             last = exc
             if n + 1 < attempts:
