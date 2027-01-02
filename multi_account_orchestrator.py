@@ -65,20 +65,23 @@ def raw_secret(*names):
             pass
     return ""
 
-def secret(*names):
+def secret_with_name(*names):
     for name in names:
         value = raw_secret(name)
         if value.startswith(("ck_", "ak_")):
-            return value
-    return ""
+            return value, name
+    return "", ""
 
 # Prefer the For You consumer key when both key types exist. A Platform key is
 # accepted through its separate x-api-key transport and remains account-scoped.
-api_key = secret("COMPOSIO_FOR_YOU_API_KEY","COMPOSIO_CONSUMER_API_KEY",
-                 "composio_for_you_api_key","composio_consumer_api_key",
-                 "COMPOSIO_CONNECT_API_KEY","composio_connect_api_key",
-                 "composio_kaggel_api_key","COMPOSIO_KAGGLE_API_KEY",
-                 "COMPOSIO_API_KEY","composio_api_key","COMPOSIO_API_KEY_1","COMPOSIO_KEY")
+api_key, api_key_secret_name = secret_with_name(
+    "COMPOSIO_FOR_YOU_API_KEY","COMPOSIO_CONSUMER_API_KEY",
+    "composio_for_you_api_key","composio_consumer_api_key",
+    "COMPOSIO_CONNECT_API_KEY","composio_connect_api_key",
+    "composio_kaggel_api_key","COMPOSIO_KAGGLE_API_KEY",
+    "COMPOSIO_API_KEY","composio_api_key","COMPOSIO_API_KEY_1","COMPOSIO_KEY"
+)
+print("COMPOSIO_SECRET_NAME", api_key_secret_name or "NOT_FOUND")
 if not api_key.startswith(("ck_", "ak_")):
     raise RuntimeError("COMPOSIO_CREDENTIAL_REQUIRED: attach the Composio For You consumer key (ck_) or project API key (ak_) in Kaggle Secrets.")
 print("COMPOSIO_AUTH_MODE", "For You Connect" if api_key.startswith("ck_") else "Platform API")
@@ -87,6 +90,8 @@ amazon_client_id = raw_secret("AMAZON_CLIENT_ID","amazon_client_id")
 amazon_client_secret = raw_secret("AMAZON_CLIENT_SECRET","amazon_client_secret")
 amazon_partner_tag = raw_secret("AMAZON_PARTNER_TAG","amazon_partner_tag") or AFFILIATE_TAG
 enable_just_one_api = raw_secret("PIN_A_ENABLE_JUST_ONE_API","pin_a_enable_just_one_api").lower() in {"1","true","yes"}
+print("AMAZON_CREATORS_API_CREDENTIALS", bool(amazon_client_id and amazon_client_secret))
+print("JUST_ONE_API_ENABLED", enable_just_one_api)
 drive_account = secret("COMPOSIO_GOOGLEDRIVE_ACCOUNT_ID") or "googledrive_keck-oer"
 just_one_api = secret("COMPOSIO_JUST_ONE_API_ACCOUNT_ID") or "just_one_api_ootype-offset"
 github_account = secret("COMPOSIO_GITHUB_ACCOUNT_ID") or "github_most-groose"
