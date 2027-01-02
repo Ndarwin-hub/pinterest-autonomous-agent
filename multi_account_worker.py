@@ -504,9 +504,11 @@ async def init_worker_modules(board_id):
         image.update(checked)
         fp = image.get("_fingerprint")
         history = getattr(agent_module, "_pin_image_fingerprints", {}).setdefault(job_id, [])
-        if fp and any(similarity(fp, old) >= 0.90 for old in history):
+        prior_history = history[:-1] if history and fp and similarity(fp, history[-1]) >= 0.999 else history
+        if fp and any(similarity(fp, old) >= 0.90 for old in prior_history):
             raise RuntimeError("HUMAN_VISIBLE_NEAR_DUPLICATE_IMAGE_BLOCKED")
-        if fp: history.append(fp)
+        if fp and not (history and similarity(fp, history[-1]) >= 0.999):
+            history.append(fp)
         return image
     agent_module.get_best_pin_image = strict_best
 
