@@ -2,9 +2,13 @@
   "schema_version": 1,
   "system": "Pinterest Premium Multi-Account Engine",
   "source_branch": "multi-account-premium-engine",
-  "source_commit": "d07ddb977a00e7c83e77ad03aacfd82a36c08d62",
+  "source_commit": "9872a9349d91a5122e19f595a5a7cc0f832e715a",
   "data_branch": "pinterest-multi-account-data",
   "data_backend": "GitHub JSON files",
+  "authentication_modes": [
+    "Composio For You consumer key ck_ via Connect MCP",
+    "Composio Platform project key ak_ via explicit connected_account_id"
+  ],
   "daily_products_per_account": 5,
   "pins_per_product": 2,
   "daily_total_products": 35,
@@ -70,6 +74,7 @@
     }
   ],
   "profile_branding_file": "multi-account-data/profile_branding_v1.json",
+  "scheduler_plan_file": "multi-account-data/scheduler_plan.md",
   "pin_description_disclosure": "As an Amazon Associate I earn from qualifying purchases.",
   "desired_plus_seed": {
     "source": "read-only Google Drive snapshot plus live Pinterest profile reconciliation",
@@ -78,5 +83,5 @@
     "live_board_count": 17,
     "existing_snapshot_unique_asins": 2008
   },
-  "notes": "Initial state only. The live Desired Plus+ ASIN history must be scanned and verified before any live publishing. Profile business names, bios and avatars remain unchanged until manually applied; profile-edit action is not exposed by the connected Pinterest integration."
+  "notes": "Initial state only. Live Desired Plus+ ASIN history must be scanned and verified before any live publishing. Profile business names, bios and avatars are prepared but not applied; no Pinterest profile-edit action is exposed. Existing Desired Plus+ automation is excluded."
 }
