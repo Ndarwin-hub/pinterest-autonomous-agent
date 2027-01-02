@@ -102,7 +102,7 @@ async def search(query:str,page:int=1)->List[Dict[str,Any]]:
     price_raw=item.get("product_price") or item.get("price") or item.get("extracted_price") or item.get("displayed_price")
     if isinstance(price_raw,dict):
      price_raw=price_raw.get("amount") or price_raw.get("value") or price_raw.get("display")
-    price_match=re.search(r"([0-9][0-9,]*(?:\\.[0-9]{1,2})?)",str(price_raw or ""))
+    price_match=re.search(r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)",str(price_raw or ""))
     try: extracted_price=float(price_match.group(1).replace(",","")) if price_match else 0.0
     except Exception: extracted_price=0.0
     seen.add(asin)
