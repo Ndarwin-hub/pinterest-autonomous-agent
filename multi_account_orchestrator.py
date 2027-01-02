@@ -70,7 +70,11 @@ api_key = secret("COMPOSIO_API_KEY","composio_api_key","COMPOSIO_API_KEY_1","COM
 if not api_key.startswith("ck_"):
     raise RuntimeError("COMPOSIO_CONSUMER_KEY_REQUIRED: attach the existing Composio For You consumer key in Kaggle Secrets.")
 drive_account = secret("COMPOSIO_GOOGLEDRIVE_ACCOUNT_ID") or "googledrive_keck-oer"
-just_one_api = secret("COMPOSIO_JUST_ONE_API_ACCOUNT_ID")
+just_one_api = secret("COMPOSIO_JUST_ONE_API_ACCOUNT_ID") or "just_one_api_ootype-offset"
+github_account = secret("COMPOSIO_GITHUB_ACCOUNT_ID") or "github_most-groose"
+github_owner = "Ndarwin-hub"
+github_repo = "pinterest-autonomous-agent"
+github_branch = "pinterest-multi-account-data"
 desired_plus_state = secret("PINTEREST_STATE_FILE_ID") or "11I1b6ZAdGKMgcBnWlgN3dj0dhE15y79o"
 
 STATE_ROOT.mkdir(parents=True, exist_ok=True)
@@ -85,6 +89,10 @@ for index, cfg in enumerate(ACCOUNTS, 1):
         "COMPOSIO_API_KEY":api_key,
         "COMPOSIO_GOOGLEDRIVE_ACCOUNT_ID":drive_account,
         "COMPOSIO_JUST_ONE_API_ACCOUNT_ID":just_one_api,
+        "COMPOSIO_GITHUB_ACCOUNT_ID":github_account,
+        "PIN_A_GITHUB_OWNER":github_owner,
+        "PIN_A_GITHUB_REPO":github_repo,
+        "PIN_A_GITHUB_BRANCH":github_branch,
         "COMPOSIO_PINTEREST_ACCOUNT_ID":cfg["connection_id"],
         "DESIRED_PLUS_STATE_FILE_ID":desired_plus_state,
         "EXPECTED_PIN_USERNAME":cfg["username"],
@@ -97,12 +105,14 @@ for index, cfg in enumerate(ACCOUNTS, 1):
         "PIN_A_MIN_PRICE":str(cfg["min_price"]),
         "PIN_A_AMAZON_CATEGORY":cfg["category"],
         "PIN_A_DRY_RUN":"true" if DRY_RUN else "false",
-        "PIN_A_PRODUCT_GAP_SEC":str(PRODUCT_GAP_SECONDS)
+        "PIN_A_PRODUCT_GAP_SEC":str(PRODUCT_GAP_SECONDS),
+        "PIN_A_VENV_PYTHON":str(ROOT / ".venv" / "bin" / "python")
     })
     print("\n" + "="*68)
     print(f"ACCOUNT {index}/7: {cfg['username']} — {cfg['niche']}")
     try:
-        proc = subprocess.run([sys.executable,str(WORKER)],env=env,stdout=subprocess.PIPE,
+        worker_python = env.get("PIN_A_VENV_PYTHON", sys.executable)
+        proc = subprocess.run([worker_python,str(WORKER)],env=env,stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT,text=True,timeout=1800)
         print(proc.stdout[-8000:])
         parsed = None
