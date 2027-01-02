@@ -5,7 +5,7 @@ reservoir -> Amazon Best Sellers/New Releases. Legacy search engines remain outs
 this module and are only used by the caller if every Amazon-native layer is empty.
 """
 from __future__ import annotations
-import html, logging, os, re
+import asyncio, html, logging, os, re
 from typing import Any, Dict, List
 from urllib.parse import urlencode
 import httpx
