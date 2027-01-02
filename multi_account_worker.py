@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolated worker for one Pinterest niche account. Never defaults to Desired Plus+."""
-import os, sys, re, json, time, uuid, asyncio, logging, hashlib
+import os, sys, re, json, time, uuid, asyncio, logging, hashlib, base64
 from pathlib import Path
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -32,6 +32,10 @@ API_KEY = os.environ.get("COMPOSIO_API_KEY", "").strip()
 PIN_ACCOUNT = os.environ.get("COMPOSIO_PINTEREST_ACCOUNT_ID", "").strip()
 DRIVE_ACCOUNT = os.environ.get("COMPOSIO_GOOGLEDRIVE_ACCOUNT_ID", "googledrive_keck-oer").strip()
 JUST_ONE_API_ACCOUNT = os.environ.get("COMPOSIO_JUST_ONE_API_ACCOUNT_ID", "").strip()
+GITHUB_ACCOUNT = os.environ.get("COMPOSIO_GITHUB_ACCOUNT_ID", "").strip()
+GITHUB_OWNER = os.environ.get("PIN_A_GITHUB_OWNER", "Ndarwin-hub").strip()
+GITHUB_REPO = os.environ.get("PIN_A_GITHUB_REPO", "pinterest-autonomous-agent").strip()
+GITHUB_BRANCH = os.environ.get("PIN_A_GITHUB_BRANCH", "pinterest-multi-account-data").strip()
 EXPECTED_USERNAME = os.environ["EXPECTED_PIN_USERNAME"].strip()
 EXPECTED_USER_ID = os.environ["EXPECTED_PIN_USER_ID"].strip()
 NICHE = os.environ["PIN_A_NICHE"]
@@ -122,7 +126,8 @@ async def initialize():
     search_args = {
         "queries": [
             {"use_case": "Pinterest profile, board listing, board creation, Pin creation and Pin retrieval for an explicitly selected connected account."},
-            {"use_case": "Google Drive find, create, download and update JSON files for separate per-account queues, ledgers and one global ASIN ledger."},
+            {"use_case": "Google Drive download an existing JSON state file for read-only Desired Plus+ duplicate-history seeding."},
+            {"use_case": "GitHub read repository file contents and create or update JSON files in a dedicated data branch for separate account queues and ledgers."},
             {"use_case": "Amazon US product search and exact product image validation for niche-specific affiliate Pins."}
         ],
         "search_strategy": "auto",
@@ -169,6 +174,10 @@ async def execute(slug, arguments=None, account_override=None, retries=1):
         item["account"] = account_override or PIN_ACCOUNT
     elif slug.startswith("GOOGLEDRIVE_"):
         item["account"] = DRIVE_ACCOUNT
+    elif slug.startswith("GITHUB_"):
+        if not GITHUB_ACCOUNT:
+            raise RuntimeError("GITHUB_ACCOUNT_SELECTION_REQUIRED")
+        item["account"] = GITHUB_ACCOUNT
     elif slug.startswith("JUST_ONE_API_"):
         item["account"] = JUST_ONE_API_ACCOUNT
     call_args = {
@@ -264,22 +273,63 @@ async def drive_read(file_id, default):
     except Exception:
         return default
 
-async def drive_write(file_id, state):
+def persistent_path(name):
+    if name == "pinterest_multi_global_asin_ledger_v1.json":
+        return "multi-account-data/global_asin_ledger_v1.json"
+    if name.startswith("pinterest_multi_ledger_"):
+        username = name[len("pinterest_multi_ledger_"):].removesuffix("_v1.json")
+        return f"multi-account-data/ledger_{username}_v1.json"
+    if name.startswith("pinterest_multi_queue_"):
+        username = name[len("pinterest_multi_queue_"):].removesuffix("_v1.json")
+        return f"multi-account-data/queue_{username}_v1.json"
+    return "multi-account-data/" + name
+
+async def github_read(path):
+    data = await execute("GITHUB_GET_REPOSITORY_CONTENT", {
+        "owner": GITHUB_OWNER, "repo": GITHUB_REPO, "path": path, "ref": GITHUB_BRANCH
+    })
+    item = data.get("content")
+    if isinstance(item, list):
+        if len(item) != 1:
+            raise RuntimeError("GITHUB_LEDGER_FILE_LOOKUP_AMBIGUOUS: " + path)
+        item = item[0]
+    if not isinstance(item, dict) or not item.get("content"):
+        raise RuntimeError("GITHUB_LEDGER_CONTENT_MISSING: " + path)
+    raw = str(item["content"])
+    if str(item.get("encoding") or "").lower() == "base64":
+        raw = base64.b64decode(raw).decode("utf-8")
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise RuntimeError("GITHUB_LEDGER_SCHEMA_INVALID: " + path)
+    return value
+
+async def github_write(path, state):
     payload = json.dumps(state, ensure_ascii=False, separators=(",", ":"), default=str)
-    result = await execute("GOOGLEDRIVE_EDIT_FILE", {"file_id": file_id, "content": payload, "mime_type": "application/json"})
-    if not result.get("id"):
-        raise RuntimeError("DRIVE_WRITE_UNCONFIRMED: " + file_id)
+    result = await execute("GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS", {
+        "owner": GITHUB_OWNER, "repo": GITHUB_REPO, "path": path,
+        "branch": GITHUB_BRANCH, "message": "chore: update Pinterest multi-account state",
+        "content": payload
+    })
+    content = result.get("content") or {}
+    if str(content.get("path") or "") != path:
+        raise RuntimeError("GITHUB_LEDGER_WRITE_UNCONFIRMED: " + path)
     return True
 
+async def drive_write(file_id, state):
+    # Compatibility wrapper: file_id is now a path on the dedicated GitHub data branch.
+    return await github_write(str(file_id), state)
+
 async def drive_state(name, description, default):
-    found = await drive_find(name)
-    if found:
-        fid = str(found["id"])
-        state = await drive_read(fid, default)
-        return fid, state
-    fid = await drive_create(name, description)
-    await drive_write(fid, default)
-    return fid, default
+    path = persistent_path(name)
+    try:
+        state = await github_read(path)
+    except Exception as exc:
+        message = str(exc).lower()
+        if "404" not in message and "not found" not in message and "no such file" not in message:
+            raise
+        await github_write(path, default)
+        state = default
+    return path, state
 
 async def seed_desired_plus_asins():
     state = {}
