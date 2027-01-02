@@ -23,6 +23,7 @@ os.environ["QUOTA_DB_PATH"] = str(STATE_DIR / "quota_ledger.db")
 os.environ["AMAZON_SCHEDULER_MODE"] = "external"
 os.environ["AMAZON_SCHEDULER_ENABLED"] = "false"
 os.environ["AMAZON_DISCOVERY_DISABLED"] = "0"
+os.environ.setdefault("PIN_A_DISABLE_COMPOSIO_AMAZON", "1")
 os.environ["RAILWAY_VIDEO_RENDERING_ENABLED"] = "false"
 os.environ["PIN_A_WEB_URL"] = ""
 os.environ["PIN_A_WORKER_SECRET"] = ""
@@ -504,6 +505,24 @@ async def init_worker_modules(board_id):
         from bs4 import BeautifulSoup
         import urllib.parse
         soup = BeautifulSoup(page.text, "html.parser")
+        # Verify the current price from this exact ASIN's Amazon US product page.
+        price_nodes = soup.select(
+            "#corePriceDisplay_desktop_feature_div .a-offscreen, "
+            "#apex_desktop .a-offscreen, #priceblock_ourprice, "
+            "#priceblock_dealprice, #priceblock_saleprice, .a-price .a-offscreen"
+        )
+        for price_node in price_nodes:
+            price_text = price_node.get_text(" ", strip=True)
+            price_match = re.search(r"\\$?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)", price_text)
+            if price_match:
+                try:
+                    page_price = float(price_match.group(1).replace(",", ""))
+                except Exception:
+                    page_price = 0.0
+                if page_price > 0:
+                    product["price"] = page_price
+                    product["price_source"] = "amazon_exact_asin_product_page"
+                    break
         page_title = image_quality._extract_amazon_product_page_title(page.text)
         expected_title = str(product.get("name") or product.get("title") or "").strip()
         stop = {"the","and","for","with","from","this","that","new","best","amazon","product","pack","inch","in","of","to","a","an"}
@@ -679,7 +698,7 @@ async def main():
             try: price = float(price) if price not in (None,"") else 0.0
             except Exception: price = 0.0
             if price > 0 and price < MIN_PRICE:
-                excluded.add(asin); rejected.append({"asin":asin,"reason":"below_premium_price_floor","price":price}); continue
+                excluded.add(asin); rejected.append({"asin":asin,"reason":"below_premium_price_floor","price":price,"minimum":MIN_PRICE}); continue
             raw_url = found.get("affiliate_url") or found.get("product_url") or found.get("url") or ""
             url = canonicalize_amazon_product_url(raw_url, tag=AFFILIATE_TAG)
             if not is_amazon_us_product_url(url) or extract_asin_from_url(url) != asin or f"tag={AFFILIATE_TAG}" not in url:
@@ -704,6 +723,19 @@ async def main():
 
         # Preflight the exact ASIN's own Amazon gallery and reject visually similar variants.
         gallery = await exact_gallery(candidate)
+        try:
+            verified_price = float(candidate.get("price") or 0)
+        except Exception:
+            verified_price = 0.0
+        if verified_price <= 0 or verified_price < MIN_PRICE:
+            queue_item.update({"status":"blocked_price_verification","price":verified_price,
+                               "minimum_price":MIN_PRICE,"reason":"exact_asin_price_missing_or_below_floor"})
+            account_ledger.setdefault("blocked_asins",[]).append(asin)
+            global_state["asins"][asin] = {"owner":EXPECTED_USERNAME,"status":"blocked_price_verification","day":day,"price":verified_price}
+            global_state["reservations"].pop(asin,None)
+            await drive_write(global_file_id,global_state); await drive_write(queue_id,queue); await drive_write(ledger_id,account_ledger)
+            excluded.add(asin); rejected.append({"asin":asin,"reason":"price_unverified_or_below_floor","price":verified_price,"minimum":MIN_PRICE})
+            continue
         distinct = []
         for image in gallery:
             fp = image.get("_fingerprint")
@@ -744,7 +776,8 @@ async def main():
             fps = fps[-2:]
             if similarity(fps[0],fps[1]) >= 0.90:
                 raise RuntimeError("PUBLISHED_IMAGE_PAIR_NOT_VISUALLY_DISTINCT")
-            record = {"asin":asin,"title":candidate["title"],"url":url,"day":day,"pin_ids":pin_ids,
+            record = {"asin":asin,"title":candidate["title"],"url":url,"price":verified_price,
+                      "price_source":candidate.get("price_source") or candidate.get("source"),"day":day,"pin_ids":pin_ids,
                       "pin_urls":[x.get("pin_url") for x in valid],"board_id":board_id,
                       "images":[{"provider":x.get("image_provider"),"image_id":x.get("image_id")} for x in valid],
                       "status":"published","verified_at":datetime.now(timezone.utc).isoformat()}
