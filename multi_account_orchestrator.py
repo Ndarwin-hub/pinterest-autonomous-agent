@@ -86,6 +86,7 @@ print("COMPOSIO_AUTH_MODE", "For You Connect" if api_key.startswith("ck_") else 
 amazon_client_id = raw_secret("AMAZON_CLIENT_ID","amazon_client_id")
 amazon_client_secret = raw_secret("AMAZON_CLIENT_SECRET","amazon_client_secret")
 amazon_partner_tag = raw_secret("AMAZON_PARTNER_TAG","amazon_partner_tag") or AFFILIATE_TAG
+enable_just_one_api = raw_secret("PIN_A_ENABLE_JUST_ONE_API","pin_a_enable_just_one_api").lower() in {"1","true","yes"}
 drive_account = secret("COMPOSIO_GOOGLEDRIVE_ACCOUNT_ID") or "googledrive_keck-oer"
 just_one_api = secret("COMPOSIO_JUST_ONE_API_ACCOUNT_ID") or "just_one_api_ootype-offset"
 github_account = secret("COMPOSIO_GITHUB_ACCOUNT_ID") or "github_most-groose"
@@ -111,6 +112,7 @@ for index, cfg in enumerate(ACCOUNTS, 1):
         "AMAZON_CLIENT_SECRET":amazon_client_secret,
         "AMAZON_PARTNER_TAG":amazon_partner_tag,
         "AMAZON_MARKETPLACE":"www.amazon.com",
+        "PIN_A_DISABLE_COMPOSIO_AMAZON":"0" if enable_just_one_api else "1",
         "PIN_A_GITHUB_OWNER":github_owner,
         "PIN_A_GITHUB_REPO":github_repo,
         "PIN_A_GITHUB_BRANCH":github_branch,
