@@ -288,6 +288,8 @@ async def seed_desired_plus_asins():
     except Exception as exc:
         log.warning("DESIRED_PLUS_LEDGER_READ_FAILED %s", str(exc)[:180])
     profile = await execute("PINTEREST_GET_PROFILE", {}, account_override=DESIRED_PLUS_ACCOUNT)
+    if str(profile.get("username") or "").lower() != "desired_plus" or str(profile.get("id") or "") != "987907005668884728":
+        raise RuntimeError("DESIRED_PLUS_READ_ONLY_SEED_IDENTITY_MISMATCH")
     boards = await list_boards(account_override=DESIRED_PLUS_ACCOUNT)
     asins = {str(x).strip().upper() for x in (state.get("asins") or []) if re.fullmatch(r"[A-Z0-9]{10}", str(x).strip().upper())}
     stored_ok = (
@@ -523,6 +525,8 @@ async def main():
                           "pin_count":profile.get("pin_count"),"target_board":BOARD_NAME,"target_board_exists":bool(existing),
                           "planned_daily_products":5,"planned_daily_pins":10,"publish_enabled":False}))
         return
+    if existing and str(existing.get("privacy") or "").upper() != "PUBLIC":
+        raise RuntimeError("TARGET_BOARD_NOT_PUBLIC: refusing to publish to a secret/protected board.")
     if not existing:
         created = await execute("PINTEREST_CREATE_BOARD", {"name":BOARD_NAME,"privacy":"PUBLIC","description":BOARD_DESCRIPTION})
         board_id = str(created.get("id") or "")
@@ -530,7 +534,7 @@ async def main():
             raise RuntimeError("BOARD_CREATE_UNCONFIRMED")
         boards = await list_boards()
         existing = next((b for b in boards if str(b.get("id")) == board_id and b.get("name") == BOARD_NAME), None)
-        if not existing:
+        if not existing or str(existing.get("privacy") or "").upper() != "PUBLIC":
             raise RuntimeError("BOARD_CREATE_LIVE_VERIFICATION_FAILED")
     board_id = str(existing["id"])
 
@@ -651,7 +655,10 @@ async def main():
             if int(result.get("pins_published") or 0) != 2 or int(result.get("verified_pins") or len(valid)) != 2 or len(valid) != 2 or len(set(pin_ids)) != 2:
                 raise RuntimeError(f"TWO_PIN_VERIFICATION_FAILED published={result.get('pins_published')} verified={result.get('verified_pins')} valid={len(valid)}")
             fps = getattr(agent_module, "_pin_image_fingerprints", {}).get(job_id, [])
-            if len(fps) != 2 or similarity(fps[0],fps[1]) >= 0.90:
+            if len(fps) < 2:
+                raise RuntimeError("PUBLISHED_IMAGE_FINGERPRINTS_MISSING")
+            fps = fps[-2:]
+            if similarity(fps[0],fps[1]) >= 0.90:
                 raise RuntimeError("PUBLISHED_IMAGE_PAIR_NOT_VISUALLY_DISTINCT")
             record = {"asin":asin,"title":candidate["title"],"url":url,"day":day,"pin_ids":pin_ids,
                       "pin_urls":[x.get("pin_url") for x in valid],"board_id":board_id,
