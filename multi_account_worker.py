@@ -493,24 +493,10 @@ async def init_worker_modules(board_id):
             selected.append(candidate); selected_fp.append(fp)
         return selected
     image_globals["_remove_visual_duplicates"] = strict_remove
-    # The built-in AI visual review remains active; fingerprint guard is tightened to 0.90.
+    # Existing image-diversity and AI review gates remain active. The patched
+    # wire_board_org candidate filter above applies the stricter 0.90 pair threshold
+    # and 0.985 historical exact-look threshold before a Pin can be published.
     image_diversity_guard.install(agent_module)
-    original_best = agent_module.get_best_pin_image
-    async def strict_best(product, strategy, pin_index, job_store, job_id, used_urls, **kwargs):
-        image = await original_best(product, strategy, pin_index, job_store, job_id, used_urls, **kwargs)
-        checked = await image_quality.validate_base64_image(str(image.get("value") or "")) if image.get("mode")=="base64" else await image_quality.inspect_image_content(str(image.get("value") or image.get("url") or ""))
-        if not checked:
-            raise RuntimeError("FINAL_IMAGE_BYTES_INVALID")
-        image.update(checked)
-        fp = image.get("_fingerprint")
-        history = getattr(agent_module, "_pin_image_fingerprints", {}).setdefault(job_id, [])
-        prior_history = history[:-1] if history and fp and similarity(fp, history[-1]) >= 0.999 else history
-        if fp and any(similarity(fp, old) >= 0.90 for old in prior_history):
-            raise RuntimeError("HUMAN_VISIBLE_NEAR_DUPLICATE_IMAGE_BLOCKED")
-        if fp and not (history and similarity(fp, history[-1]) >= 0.999):
-            history.append(fp)
-        return image
-    agent_module.get_best_pin_image = strict_best
 
     async def fixed_board(product, job_store, job_id):
         live = await list_boards()
