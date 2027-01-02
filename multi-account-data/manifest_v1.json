@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "system": "Pinterest Premium Multi-Account Engine",
+  "notebook": "ndarwin1414/pinterest-premium-multi-account-engine",
+  "notebook_version": 7,
   "source_branch": "multi-account-premium-engine",
-  "source_commit": "d7983329ab8505edc6c3badc82dc87b1123f0923",
+  "source_commit": "a50834bbfc929a25d54fe0b5abf54e5e64630619",
   "data_branch": "pinterest-multi-account-data",
   "data_backend": "GitHub JSON files",
   "authentication_modes": [
@@ -99,5 +101,5 @@
     "live_board_count": 17,
     "existing_snapshot_unique_asins": 2008
   },
-  "notes": "Initial state only. Live Desired Plus+ ASIN history must be scanned and verified before any live publishing. Profile business names, bios and avatars are prepared but not applied; no Pinterest profile-edit action is exposed. Existing Desired Plus+ automation is excluded."
+  "notes": "Version 7 is saved as a quick-save only; version 6 read-only preflight is still queued behind the existing production Pinterest Kaggle run. No Pins have been published. Profile business names, bios and avatars are prepared but not applied; no Pinterest profile-edit action is exposed. Existing Desired Plus+ automation is excluded."
 }
