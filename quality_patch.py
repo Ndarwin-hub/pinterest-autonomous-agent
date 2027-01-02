@@ -335,7 +335,8 @@ def install_identity(agent_mod) -> str:
         mid = f" From {b}." if b else ""
         mid += " Review the full product details and current options on the listing."
         close = " Confirm size, color, and compatibility before you buy."
-        return re.sub(r"\s+", " ", open_ + mid + close).strip()[:500]
+        disclosure = " As an Amazon Associate I earn from qualifying purchases."
+        return re.sub(r"\s+", " ", open_ + mid + close + disclosure).strip()[:800]
 
     def _seo(product):
         name = assert_valid_identity(product.get("name") or "", context="seo")
