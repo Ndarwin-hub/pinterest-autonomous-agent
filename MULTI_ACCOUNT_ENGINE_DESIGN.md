@@ -30,7 +30,7 @@ This is an isolated second Pinterest system for seven new accounts. The existing
 
 1. Global ASIN ledger excludes products already published by any of the seven accounts.
 2. The global ledger is seeded from the existing Desired Plus+ Drive ledger, validated against its live profile and board counts. If stale, it rebuilds from read-only live board Pins and fails closed if the inventory count does not reconcile.
-3. Each account has its own Google Drive queue and publishing ledger.
+3. Each account has its own GitHub-backed product queue and publishing ledger.
 4. Each account has an isolated local fingerprint database and a durable fingerprint history stored in its ledger.
 5. Amazon image gallery candidates must be verified against the same ASIN and page title.
 6. Pair-level perceptual fingerprint similarity of 0.90 or higher is rejected; near-identical historical account images at 0.985 or higher are rejected.
@@ -40,9 +40,12 @@ The similarity thresholds are automated computer-vision proxies for human-visibl
 
 ## Persistence
 
-- `pinterest_multi_global_asin_ledger_v1.json`: global ASIN ownership/reservations.
-- `pinterest_multi_queue_<username>_v1.json`: independent account queue.
-- `pinterest_multi_ledger_<username>_v1.json`: independent account publishing ledger, Pin IDs, daily counts and visual fingerprints.
+- GitHub repository: `Ndarwin-hub/pinterest-autonomous-agent`.
+- Data branch: `pinterest-multi-account-data`, separate from production `main` and the source branch.
+- `multi-account-data/global_asin_ledger_v1.json`: global ASIN ownership/reservations.
+- `multi-account-data/queue_<username>_v1.json`: independent account queue.
+- `multi-account-data/ledger_<username>_v1.json`: independent account publishing ledger, Pin IDs, daily counts and visual fingerprints.
+- The old Desired Plus+ Drive ledger is read-only and is used only to seed global duplicate history.
 - Local SQLite state is isolated under each account's Kaggle working directory.
 
 ## Safety and launch
