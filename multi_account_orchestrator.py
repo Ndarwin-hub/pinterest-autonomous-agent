@@ -15,6 +15,8 @@ AFFILIATE_TAG = "desiredplus-20"
 # board setup are ready; the worker then creates one niche board and publishes.
 DRY_RUN = True
 PRODUCT_GAP_SECONDS = 300
+ACCOUNT_GAP_SECONDS = 30
+AMAZON_SEARCH_DELAY_SECONDS = 3
 
 ACCOUNTS = [
  {"username":"ndarwinyy","connection_id":"pinterest_sinico-jake","user_id":"281052970405177071","niche":"Premium Technology",
@@ -134,6 +136,7 @@ for index, cfg in enumerate(ACCOUNTS, 1):
         "PIN_A_AMAZON_CATEGORY":cfg["category"],
         "PIN_A_DRY_RUN":"true" if DRY_RUN else "false",
         "PIN_A_PRODUCT_GAP_SEC":str(PRODUCT_GAP_SECONDS),
+        "PIN_A_AMAZON_SEARCH_DELAY_SEC":str(AMAZON_SEARCH_DELAY_SECONDS),
         "PIN_A_VENV_PYTHON":str(ROOT / ".venv" / "bin" / "python")
     })
     print("\n" + "="*68)
@@ -159,7 +162,8 @@ for index, cfg in enumerate(ACCOUNTS, 1):
             summaries.append(parsed or {"username":cfg["username"],"status":"preflight_completed"})
     except Exception as exc:
         summaries.append({"username":cfg["username"],"status":"failed","error":str(exc)[:800]})
-    time.sleep(2)
+    if index < len(ACCOUNTS):
+        time.sleep(ACCOUNT_GAP_SECONDS)
 
 summary = {"mode":"DRY_RUN_PREFLIGHT" if DRY_RUN else "PUBLISH",
            "accounts":summaries,"accounts_total":len(ACCOUNTS),
