@@ -2,15 +2,15 @@
   "schema_version": 1,
   "system": "Pinterest Premium Multi-Account Engine",
   "notebook": "ndarwin1414/pinterest-premium-multi-account-engine",
-  "notebook_version": 8,
+  "notebook_version": 10,
   "notebook_status": "queued",
   "source_branch": "multi-account-premium-engine",
-  "source_commit": "b53999b2ffa5ece48a364ffbddcb3044b63bdc52",
+  "source_commit": "73089a2404aa799ff6ce74b6cd23a636241c57a5",
   "data_branch": "pinterest-multi-account-data",
   "data_backend": "GitHub JSON files",
   "authentication_modes": [
     "Composio For You consumer key ck_ via Connect MCP",
-    "Composio Platform project key ak_ via explicit connected_account_id"
+    "Composio Platform project API key ak_ via explicit connected_account_id"
   ],
   "daily_products_per_account": 5,
   "pins_per_product": 2,
@@ -22,17 +22,38 @@
   "amazon_discovery": {
     "just_one_api_status": "HTTP 402 INSUFFICIENT BALANCE",
     "just_one_api_enabled_by_default": false,
-    "free_fallbacks": [
-      "Amazon US search page",
-      "Amazon Creators API when credentials exist"
+    "free_amazon_search_smoke_test": "PASS",
+    "search_delay_seconds": 3,
+    "account_gap_seconds": 30,
+    "product_gap_seconds": 300,
+    "require_verified_positive_exact_asin_price": true,
+    "exclude_conditions": [
+      "renewed",
+      "refurbished",
+      "used",
+      "pre-owned",
+      "open box"
+    ]
+  },
+  "image_validation": {
+    "exact_asin_gallery_states": [
+      "ib-low-res-alt-images",
+      "mobile-landing-image-data"
     ],
-    "require_verified_positive_price": true
+    "high_resolution_variant": "._SL1500_",
+    "sample_niches_verified": 7,
+    "valid_gallery_images_per_sample_asin": 8,
+    "observed_distinct_pair_similarity_range": [
+      0.37,
+      0.55
+    ],
+    "pair_reject_at_or_above": 0.9,
+    "historical_reject_at_or_above": 0.985
   },
   "duplicate_protection": {
     "global_asin_ledger": true,
     "per_account_ledgers": true,
-    "pair_similarity_reject_at_or_above": 0.9,
-    "historical_similarity_reject_at_or_above": 0.985
+    "no_automatic_pin_create_retry": true
   },
   "accounts": [
     {
@@ -102,5 +123,5 @@
     "live_board_count": 17,
     "existing_snapshot_unique_asins": 2008
   },
-  "notes": "Version 8 is saved and queued for read-only preflight behind the currently running production Pinterest notebook. No Pins have been published. Profile business names, bios and avatars are prepared but not applied; no Pinterest profile-edit action is exposed. Existing Desired Plus+ automation is excluded."
+  "notes": "Version 10 is queued for read-only preflight behind existing production Kaggle activity. Version 8 failed because its shallow clone could not check out an older commit; version 10 pins the actual branch head and removes that mismatch. No Pins have been published. Profile display names and bios are prepared but not applied; no Pinterest profile-edit action is exposed. Existing Desired Plus+ automation is excluded."
 }
