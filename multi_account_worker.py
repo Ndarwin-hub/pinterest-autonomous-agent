@@ -657,6 +657,7 @@ async def main():
                 link = str(pin.get("destination_url") or pin.get("link") or "")
                 pin_asin = extract_asin_from_url(link)
                 if (pin.get("verified") is True and pin.get("post_publish_image_validation") is True
+                    and pin.get("visual_fingerprint_registered") is True
                     and str(pin.get("board_id") or board_id) == board_id and pin_asin == asin
                     and f"tag={AFFILIATE_TAG}" in link and pin.get("pin_id")):
                     valid.append(pin)
