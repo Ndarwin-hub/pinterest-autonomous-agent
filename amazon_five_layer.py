@@ -39,11 +39,11 @@ def _parse_search(body:str):
   title=max((x for x in title_texts if len(x)>=20),key=len,default="")
   if not title or not a: continue
   href=a.get("href") or ""; price=card.select_one(".a-price .a-offscreen")
-  pm=re.search(r"([0-9][0-9,]*\\.?[0-9]*)",price.get_text(" ",strip=True) if price else "")
+  pm=re.search(r"([0-9][0-9,]*\.?[0-9]*)",price.get_text(" ",strip=True) if price else "")
   card_text=card.get_text(" ",strip=True)[:500].lower()
   condition="UNKNOWN"
-  if re.search(r"\\b(?:amazon renewed|renewed|refurbished)\\b",card_text): condition="REFURBISHED"
-  elif re.search(r"\\b(?:pre-owned|used|open box)\\b",card_text): condition="USED"
+  if re.search(r"\b(?:amazon renewed|renewed|refurbished)\b",card_text): condition="REFURBISHED"
+  elif re.search(r"\b(?:pre-owned|used|open box)\b",card_text): condition="USED"
   out.append({"asin":asin,"link":href if href.startswith("http") else "https://www.amazon.com"+href,"title":title,"extracted_price":float(pm.group(1).replace(",","")) if pm else 0,"price":float(pm.group(1).replace(",","")) if pm else 0,"condition":condition,"rating":0,"reviews":0,"badges":[],"bought_last_month":"","position":len(out)+1,"source":"amazon_direct_html"})
  return out
 
