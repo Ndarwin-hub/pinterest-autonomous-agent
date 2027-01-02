@@ -49,6 +49,8 @@ def _parse_search(body:str):
 
 async def _direct_search(query:str,page:int):
  try:
+  delay=max(0.0,float(os.getenv("PIN_A_AMAZON_SEARCH_DELAY_SEC","3")))
+  if delay: await asyncio.sleep(delay)
   headers={"User-Agent":os.getenv("PIN_N_AMAZON_USER_AGENT","Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36"),"Accept-Language":"en-US,en;q=0.9"}
   async with httpx.AsyncClient(timeout=25,follow_redirects=True,headers=headers) as c:
    r=await c.get("https://www.amazon.com/s",params={"k":query,"page":max(1,int(page))}); r.raise_for_status(); return _parse_search(r.text)
@@ -56,6 +58,8 @@ async def _direct_search(query:str,page:int):
   log.warning("layer3 direct Amazon failed: %s",str(e)[:300]); return []
 
 async def _best_sellers(query:str,page:int):
+ delay=max(0.0,float(os.getenv("PIN_A_AMAZON_SEARCH_DELAY_SEC","3")))
+ if delay: await asyncio.sleep(delay)
  path="/Best-Sellers/zgbs"; q=str(query).lower()
  for k,p in BEST.items():
   if k.lower() in q or any(w in q for w in k.lower().split() if len(w)>4): path=p; break
