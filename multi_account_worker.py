@@ -542,14 +542,42 @@ async def init_worker_modules(board_id):
             GALLERY_CACHE[asin] = []
             return []
         urls, seen = [], set()
-        for node in soup.select('#imageBlock [data-old-hires], #imageBlock_feature_div [data-old-hires], #main-image-container [data-old-hires]'):
-            u = str(node.get("data-old-hires") or "").strip().replace("\\u0026","&").replace("\\/","/")
+        def add_exact_gallery_url(value):
+            u = str(value or "").strip().replace("\\u0026","&").replace("\\/","/")
             if u.startswith("//"): u = "https:" + u
+            if not u.startswith("https://"): return
             p = urllib.parse.urlparse(u)
-            if p.scheme != "https" or p.hostname not in ("m.media-amazon.com","images-na.ssl-images-amazon.com") or "/images/I/" not in p.path:
-                continue
+            if p.hostname not in ("m.media-amazon.com","images-na.ssl-images-amazon.com") or "/images/I/" not in p.path:
+                return
+            # Amazon mobile pages embed the exact ASIN's gallery in the
+            # ib-low-res-alt-images a-state block. Upgrade 350px variants to
+            # the same CDN image at 1500px; never synthesize another ASIN.
+            u = re.sub(r"\\._AC_UF\\d+,\\d+_QL\\d+_", "._SL1500_", u)
+            u = re.sub(r"\\._AC_U[YS]\\d+_", "._SL1500_", u)
+            u = re.sub(r"\\._AC_SL\\d+_", "._SL1500_", u)
+            u = re.sub(r"\\._AC_UL\\d+_", "._SL1500_", u)
             if u not in seen:
                 seen.add(u); urls.append(u)
+        def collect_gallery_urls(value):
+            if isinstance(value, dict):
+                for child in value.values(): collect_gallery_urls(child)
+            elif isinstance(value, list):
+                for child in value: collect_gallery_urls(child)
+            elif isinstance(value, str) and "/images/I/" in value:
+                add_exact_gallery_url(value)
+        for state_node in soup.select('script[type="a-state"][data-a-state]'):
+            try:
+                state_meta = json.loads(state_node.get("data-a-state") or "{}")
+                state_key = str(state_meta.get("key") or "")
+                if state_key not in ("ib-low-res-alt-images","mobile-landing-image-data"):
+                    continue
+                state_data = json.loads(state_node.string or state_node.get_text())
+                collect_gallery_urls(state_data)
+            except Exception:
+                continue
+        # Desktop Amazon pages sometimes expose full-size URLs directly.
+        for node in soup.select('#imageBlock [data-old-hires], #imageBlock_feature_div [data-old-hires], #main-image-container [data-old-hires]'):
+            add_exact_gallery_url(node.get("data-old-hires"))
         candidates = [{"url":u,"provider":"amazon_exact_asin_gallery","source":f"https://www.amazon.com/dp/{asin}",
                        "source_url":f"https://www.amazon.com/dp/{asin}","asin":asin,
                        "identity_evidence":f"Exact Amazon US ASIN {asin}; page title verified",
