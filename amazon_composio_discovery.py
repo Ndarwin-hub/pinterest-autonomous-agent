@@ -75,7 +75,7 @@ def _parse_amazon_html(body:str,page:int)->List[Dict[str,Any]]:
   link_el=card.select_one('h2 a[href]') or card.select_one('a[href*="/dp/"]'); href=link_el.get("href") if link_el else ""
   price_el=card.select_one(".a-price .a-offscreen"); price=_parse_price(price_el.get_text(" ",strip=True) if price_el else "")
   card_text=card.get_text(" ",strip=True)[:500].lower()
-  condition="REFURBISHED" if re.search(r"\\b(?:amazon renewed|renewed|refurbished)\\b",card_text) else ("USED" if re.search(r"\\b(?:pre-owned|used|open box)\\b",card_text) else "UNKNOWN")
+  condition="REFURBISHED" if re.search(r"\b(?:amazon renewed|renewed|refurbished)\b",card_text) else ("USED" if re.search(r"\b(?:pre-owned|used|open box)\b",card_text) else "UNKNOWN")
   rating_el=card.select_one(".a-icon-alt"); rating_text=rating_el.get_text(" ",strip=True) if rating_el else ""
   try: rating=float(re.search(r"([0-5](?:\.[0-9])?)",rating_text).group(1))
   except Exception: rating=0
